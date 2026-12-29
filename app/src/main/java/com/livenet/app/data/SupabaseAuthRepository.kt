@@ -108,6 +108,14 @@ data class LiveNetStore(
     val archived: Boolean
 )
 
+data class LiveNetFinancialAccount(
+    val id: String, val key: String, val name: String, val type: String,
+    val currencyCode: String, val balanceMinor: Long, val isActive: Boolean
+)
+data class LiveNetFinancialEntry(
+    val id: String, val accountId: String, val type: String,
+    val amountMinor: Long, val description: String, val createdAt: String
+)
 data class LiveNetOrder(
     val id: String,
     val storeId: String,
@@ -274,6 +282,42 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_store_name", storeName.trim())
         .put("p_contact_name", contactName.trim())
         .put("p_phone", phone.trim()))
+
+    suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
+        val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
+        val balanceRows = get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance_minor", session.accessToken)
+        val balances = buildMap {
+            for (i in 0 until balanceRows.length()) {
+                val row = balanceRows.getJSONObject(i)
+                put(row.getString("account_id"), row.optLong("balance_minor"))
+            }
+        }
+        buildList {
+            for (i in 0 until accountRows.length()) {
+                val row = accountRows.getJSONObject(i)
+                val id = row.getString("id")
+                add(LiveNetFinancialAccount(id, row.optString("account_key"), row.optString("account_name"),
+                    row.optString("account_type"), row.optString("currency_code"), balances[id] ?: 0L, row.optBoolean("is_active")))
+            }
+        }
+    }
+
+    suspend fun fetchFinancialEntries(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetFinancialEntry> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/financial_entries?network_id=eq.$networkId&select=id,account_id,entry_type,amount_minor,description,created_at&order=created_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetFinancialEntry(row.getString("id"), row.getString("account_id"), row.optString("entry_type"),
+                    row.optLong("amount_minor"), row.optString("description"), row.optString("created_at")))
+            }
+        }
+    }
+
+    suspend fun postFinancialEntry(session: LiveNetSession, accountId: String, entryType: String, amountMinor: Long, description: String, clientEntryId: String) =
+        callRpc("post_financial_entry", session, JSONObject()
+            .put("p_account_id", accountId).put("p_entry_type", entryType)
+            .put("p_amount_minor", amountMinor).put("p_description", description.trim())
+            .put("p_client_entry_id", clientEntryId))
 
     suspend fun fetchNetworkStores(
         session: LiveNetSession,
