@@ -795,6 +795,11 @@ private fun FinancePage(
     var description by remember { mutableStateOf("") }
     var accountKey by remember { mutableStateOf("") }
     var accountName by remember { mutableStateOf("") }
+    var maintenancePercent by remember { mutableStateOf("0") }
+    var showMaintenance by remember { mutableStateOf(false) }
+    var openingAccount by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
+    var openingAmount by remember { mutableStateOf("") }
+    var openingDescription by remember { mutableStateOf("رصيد افتتاحي") }
     var accountType by remember { mutableStateOf("cashbox") }
     var accountOwner by remember { mutableStateOf<com.livenet.app.data.LiveNetNetworkMember?>(null) }
     var members by remember { mutableStateOf<List<com.livenet.app.data.LiveNetNetworkMember>>(emptyList()) }
@@ -810,6 +815,7 @@ private fun FinancePage(
                 val loadedAccounts = api.fetchFinancialAccounts(session, networkId)
                 val loadedEntries = api.fetchFinancialEntries(session, networkId)
                 members = api.fetchNetworkMembers(session, networkId)
+                maintenancePercent = api.fetchNetworkSettings(session, networkId)?.maintenanceFundPercent ?: "0"
                 accounts = loadedAccounts
                 entries = loadedEntries
                 if (selectedAccount == null) selectedAccount = loadedAccounts.firstOrNull()
@@ -859,6 +865,15 @@ private fun FinancePage(
             error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) } }
             notice?.let { item { Text(it, color = Green, fontSize = 11.sp) } }
             item {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("مخصص الصيانة والتطوير", color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("النسبة المحددة حالياً: $maintenancePercent%", color = Cyan, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = { showMaintenance = true }) { Text("تعديل النسبة", color = Cyan) }
+                }
+            }
+            item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { accountKey = ""; accountName = ""; accountType = "cashbox"; accountOwner = null; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                         Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إنشاء حساب")
@@ -882,6 +897,11 @@ private fun FinancePage(
                     }
                     Text(formatMinor(account.balanceMinor, account.currencyCode), color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 9.dp))
                     Text("الرصيد الحالي", color = TextSoft, fontSize = 9.sp)
+                    if (entries.none { it.accountId == account.id && it.type == "OPENING_BALANCE" }) {
+                        TextButton(onClick = { openingAccount = account; openingAmount = ""; openingDescription = "رصيد افتتاحي"; error = null }) {
+                            Text("تسجيل الرصيد الافتتاحي", color = Cyan, fontSize = 10.sp)
+                        }
+                    }
                 }
             }
             item { SectionTitle("آخر القيود", "سجل مالي محفوظ دون تعديل أو حذف القيود السابقة") }
@@ -909,6 +929,62 @@ private fun FinancePage(
                 }
             }
         }
+    }
+
+    if (showMaintenance) AlertDialog(
+        onDismissRequest = { if (!busy) showMaintenance = false },
+        containerColor = SurfaceDark,
+        title = { Text("نسبة مخصص الصيانة والتطوير", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = maintenancePercent, onValueChange = { maintenancePercent = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.replace(',', '.') }, label = { Text("النسبة المئوية") }, singleLine = true)
+                Text("النسبة قابلة للتعديل ولا يُفترض أي مقدار مسبق.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && (maintenancePercent.toBigDecimalOrNull()?.let { it >= java.math.BigDecimal.ZERO && it <= java.math.BigDecimal("100") } == true), onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { api.updateMaintenanceFundPercent(session, networkId, maintenancePercent) }
+                        .onSuccess { showMaintenance = false; notice = "تم تحديث نسبة مخصص الصيانة والتطوير." }
+                        .onFailure { error = it.message ?: "تعذر تحديث النسبة" }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ..." else "حفظ", color = Cyan) }
+        },
+        dismissButton = { TextButton(onClick = { showMaintenance = false }) { Text("إلغاء", color = TextSoft) } }
+    )
+
+    openingAccount?.let { account ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) openingAccount = null },
+            containerColor = SurfaceDark,
+            title = { Text("الرصيد الافتتاحي", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(account.name + " • " + account.currencyCode, color = TextSoft, fontSize = 10.sp)
+                    OutlinedTextField(value = openingAmount, onValueChange = { openingAmount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
+                    OutlinedTextField(value = openingDescription, onValueChange = { openingDescription = it }, label = { Text("البيان") }, singleLine = true)
+                    Text("يمكن تسجيل رصيد افتتاحي واحد فقط لكل حساب. التصحيح لاحقاً يكون بقيد عكسي موثق.", color = TextSoft, fontSize = 10.sp)
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && openingDescription.trim().length >= 2, onClick = {
+                    val minor = parseMinor(openingAmount, account.currencyCode)
+                    if (minor == null) { error = "أدخل مبلغاً صحيحاً وموجباً"; return@TextButton }
+                    busy = true
+                    scope.launch {
+                        runCatching { api.recordOpeningBalance(session, account.id, minor, openingDescription) }
+                            .onSuccess { openingAccount = null; notice = "تم تسجيل الرصيد الافتتاحي."; refresh() }
+                            .onFailure { error = it.message ?: "تعذر تسجيل الرصيد الافتتاحي" }
+                        busy = false
+                    }
+                }) { Text(if (busy) "جارٍ..." else "تسجيل الرصيد", color = Cyan) }
+            },
+            dismissButton = { TextButton(onClick = { openingAccount = null }) { Text("إلغاء", color = TextSoft) } }
+        )
     }
 
     if (showAccount) AlertDialog(
