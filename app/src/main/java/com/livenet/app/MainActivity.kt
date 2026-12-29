@@ -1821,7 +1821,7 @@ private fun StorePortalPage(
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SurfaceDark).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(if (receipt.paymentMethod == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 9.sp)
+                    Text(if (receipt.method == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 9.sp)
                 }
                 Text(when (receipt.status) { "CONFIRMED" -> "مؤكد"; "REJECTED" -> "مرفوض"; else -> "بانتظار التأكيد" }, color = when (receipt.status) { "CONFIRMED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 9.sp)
             }
