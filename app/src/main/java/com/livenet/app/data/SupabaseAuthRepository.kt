@@ -132,6 +132,11 @@ data class LiveNetCardBatch(
     val quantityReceived: Int, val quantityRemaining: Int,
     val unitCostMinor: Long
 )
+data class LiveNetCardSale(
+    val id: String, val storeName: String, val productName: String,
+    val quantity: Int, val unitPriceMinor: Long, val totalMinor: Long,
+    val currencyCode: String, val soldAt: String
+)
 data class LiveNetStoreCardStock(
     val productId: String, val productName: String, val denominationMinor: Long,
     val currencyCode: String, val quantityAvailable: Int
@@ -397,6 +402,25 @@ class SupabaseAuthRepository(context: Context) {
                 val row = rows.getJSONObject(i)
                 add(LiveNetCardBatch(row.getString("id"), row.getString("product_id"), row.optString("batch_label"),
                     row.optInt("quantity_received"), row.optInt("quantity_remaining"), row.optLong("unit_cost_minor")))
+            }
+        }
+    }
+
+    suspend fun fetchNetworkCardSales(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetCardSale> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/card_sales?network_id=eq.$networkId&select=id,quantity,unit_price_minor,total_minor,sold_at,stores(name),card_products(name,currency_code)&order=sold_at.desc&limit=${limit.coerceIn(1,200)}",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val product = row.optJSONObject("card_products")
+                add(LiveNetCardSale(
+                    row.getString("id"), row.optJSONObject("stores")?.optString("name").orEmpty(),
+                    product?.optString("name").orEmpty(), row.optInt("quantity"),
+                    row.optLong("unit_price_minor"), row.optLong("total_minor"),
+                    product?.optString("currency_code").orEmpty(), row.optString("sold_at")
+                ))
             }
         }
     }
