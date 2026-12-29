@@ -1597,17 +1597,6 @@ private fun OrderManagementPage(
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("ALL") }
     var orders by remember { mutableStateOf<List<com.livenet.app.data.LiveNetOrder>>(emptyList()) }
-    var stock by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreCardStock>>(emptyList()) }
-    var receipts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetPaymentReceipt>>(emptyList()) }
-    var showSale by remember { mutableStateOf(false) }
-    var saleProduct by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreCardStock?>(null) }
-    var saleQuantity by remember { mutableStateOf("1") }
-    var showReceipt by remember { mutableStateOf(false) }
-    var receiptNumber by remember { mutableStateOf("") }
-    var receiptAmount by remember { mutableStateOf("") }
-    var paymentMethod by remember { mutableStateOf("CASH") }
-    var transferReference by remember { mutableStateOf("") }
-    var receiptNote by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var actionOrder by remember { mutableStateOf<com.livenet.app.data.LiveNetOrder?>(null) }
@@ -1752,6 +1741,17 @@ private fun StorePortalPage(
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var orders by remember { mutableStateOf<List<com.livenet.app.data.LiveNetOrder>>(emptyList()) }
+    var stock by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreCardStock>>(emptyList()) }
+    var receipts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetPaymentReceipt>>(emptyList()) }
+    var showSale by remember { mutableStateOf(false) }
+    var saleProduct by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreCardStock?>(null) }
+    var saleQuantity by remember { mutableStateOf("1") }
+    var showReceipt by remember { mutableStateOf(false) }
+    var receiptNumber by remember { mutableStateOf("") }
+    var receiptAmount by remember { mutableStateOf("") }
+    var paymentMethod by remember { mutableStateOf("CASH") }
+    var transferReference by remember { mutableStateOf("") }
+    var receiptNote by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
@@ -1798,6 +1798,33 @@ private fun StorePortalPage(
             Icon(Icons.Default.AddShoppingCart, null)
             Spacer(Modifier.width(8.dp))
             Text("إنشاء طلب جديد", fontWeight = FontWeight.Bold)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { saleProduct = stock.firstOrNull { it.quantityAvailable > 0 }; saleQuantity = "1"; showSale = true; error = null }, enabled = stock.any { it.quantityAvailable > 0 }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Sell, null); Spacer(Modifier.width(4.dp)); Text("تسجيل بيع")
+            }
+            OutlinedButton(onClick = { receiptNumber = ""; receiptAmount = ""; paymentMethod = "CASH"; transferReference = ""; receiptNote = ""; showReceipt = true; error = null }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.ReceiptLong, null); Spacer(Modifier.width(4.dp)); Text("سند قبض")
+            }
+        }
+        Text("مخزون الكروت", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+        if (stock.isEmpty()) Text("لا يوجد رصيد كروت مسلّم لهذه البقالة.", color = TextSoft, fontSize = 10.sp)
+        else stock.forEach { item ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceDark).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(item.productName, color = TextMain, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Text("المتاح: ${item.quantityAvailable}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text("سندات القبض", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
+        if (receipts.isEmpty()) Text("لا توجد سندات قبض حتى الآن.", color = TextSoft, fontSize = 10.sp)
+        else receipts.take(3).forEach { receipt ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SurfaceDark).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(if (receipt.paymentMethod == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 9.sp)
+                }
+                Text(when (receipt.status) { "CONFIRMED" -> "مؤكد"; "REJECTED" -> "مرفوض"; else -> "بانتظار التأكيد" }, color = when (receipt.status) { "CONFIRMED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 9.sp)
+            }
         }
         notice?.let { Text(it, color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp)) }
         error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp)) }
