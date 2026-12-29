@@ -108,6 +108,11 @@ data class LiveNetStore(
     val archived: Boolean
 )
 
+data class LiveNetMaintenanceAllocation(
+    val id: String, val periodStart: String, val periodEnd: String,
+    val profitMinor: Long, val percent: String, val amountMinor: Long,
+    val createdAt: String
+)
 data class LiveNetNetworkSettings(val maintenanceFundPercent: String)
 
 data class LiveNetNetworkMember(val userId: String, val fullName: String, val role: String)
@@ -307,6 +312,24 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_store_name", storeName.trim())
         .put("p_contact_name", contactName.trim())
         .put("p_phone", phone.trim()))
+
+    suspend fun fetchMaintenanceAllocations(session: LiveNetSession, networkId: String): List<LiveNetMaintenanceAllocation> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/maintenance_fund_allocations?network_id=eq.$networkId&select=id,period_start,period_end,profit_minor,allocation_percent,amount_minor,created_at&order=created_at.desc&limit=24", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetMaintenanceAllocation(row.getString("id"), row.optString("period_start"),
+                    row.optString("period_end"), row.optLong("profit_minor"), row.optString("allocation_percent"),
+                    row.optLong("amount_minor"), row.optString("created_at")))
+            }
+        }
+    }
+
+    suspend fun allocateMaintenanceProfit(session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String) =
+        callRpc("allocate_maintenance_fund_profit", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_period_start", periodStart)
+            .put("p_period_end", periodEnd))
 
     suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_fund_percent", session.accessToken)
