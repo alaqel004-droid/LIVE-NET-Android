@@ -34,6 +34,9 @@ alter table public.card_sales
   foreign key (network_id,product_id)
   references public.card_products(network_id,id);
 
+create unique index if not exists financial_entries_network_id_uq
+on public.financial_entries(network_id,id);
+
 -- Financial entries must reference an account in the same network and currency.
 alter table public.financial_entries
   add constraint financial_entries_account_same_network_currency_fk
@@ -64,9 +67,6 @@ alter table public.payment_receipts
   add constraint payment_receipts_store_same_network_fk
   foreign key (network_id,store_id)
   references public.stores(network_id,id);
-
-create unique index if not exists financial_entries_network_id_uq
-on public.financial_entries(network_id,id);
 
 -- A payment's financial entry must belong to the same network. Currency is
 -- already validated in review_payment_receipt and enforced on financial_entries.
