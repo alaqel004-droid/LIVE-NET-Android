@@ -790,6 +790,7 @@ private fun CardManagementPage(
     val scope = rememberCoroutineScope()
     var products by remember { mutableStateOf<List<com.livenet.app.data.LiveNetCardProduct>>(emptyList()) }
     var batches by remember { mutableStateOf<List<com.livenet.app.data.LiveNetCardBatch>>(emptyList()) }
+    var sales by remember { mutableStateOf<List<com.livenet.app.data.LiveNetCardSale>>(emptyList()) }
     var stores by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStore>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
@@ -819,6 +820,7 @@ private fun CardManagementPage(
             runCatching {
                 products = api.fetchNetworkCardProducts(session, networkId)
                 batches = api.fetchNetworkCardBatches(session, networkId)
+                sales = api.fetchNetworkCardSales(session, networkId)
                 stores = api.fetchNetworkStores(session, networkId).filter { !it.archived }
                 selectedProduct = selectedProduct?.let { old -> products.firstOrNull { it.id == old.id } } ?: products.firstOrNull()
                 selectedBatch = selectedBatch?.let { old -> batches.firstOrNull { it.id == old.id } } ?: batches.firstOrNull { it.quantityRemaining > 0 }
@@ -896,6 +898,21 @@ private fun CardManagementPage(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(batch.quantityRemaining.toString(), color = Cyan, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                         Text("متبقي", color = TextSoft, fontSize = 9.sp)
+                    }
+                }
+            }
+            item { SectionTitle("سجل مبيعات البقالات", "العمليات المسجلة من حسابات البقالات") }
+            if (sales.isEmpty()) item { EmptyState("لا توجد مبيعات مسجلة", "ستظهر عمليات بيع الكروت بعد تسجيلها من بوابة البقالة.") }
+            else items(sales.size) { index ->
+                val sale = sales[index]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(sale.productName.ifBlank { "كرت" }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(sale.storeName + " • الكمية " + sale.quantity, color = TextSoft, fontSize = 9.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(showMoney(sale.totalMinor, sale.currencyCode), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("الإجمالي", color = TextSoft, fontSize = 9.sp)
                     }
                 }
             }
