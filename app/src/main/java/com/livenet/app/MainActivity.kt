@@ -677,11 +677,15 @@ private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, e
         Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = Color.White.copy(alpha = .2f))
         Spacer(Modifier.height(13.dp))
-        Row {
-            HeroValue("الإيرادات", income, Modifier.weight(1f))
-            HeroValue("المصروفات", expense, Modifier.weight(1f))
-            HeroValue("صافي الربح", net, Modifier.weight(1f))
-            HeroValue("مخصص الصيانة", maintenance, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroValue("الإيرادات", income, Modifier.weight(1f))
+                HeroValue("المصروفات", expense, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroValue("صافي الربح", net, Modifier.weight(1f))
+                HeroValue("مخصص الصيانة", maintenance, Modifier.weight(1f))
+            }
         }
     }
 }
