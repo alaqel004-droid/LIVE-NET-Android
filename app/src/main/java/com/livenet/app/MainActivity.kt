@@ -600,7 +600,7 @@ private fun Dashboard(
                     Text("إدارة شبكتك.. بوضوح وتحكم", color = TextSoft, fontSize = 11.sp)
                 }
                 Surface(shape = CircleShape, color = SurfaceDark) {
-                    IconButton(onClick = { }) { Icon(Icons.Default.NotificationsNone, "الإشعارات", tint = Cyan) }
+                    IconButton(onClick = { go("orders") }) { Icon(Icons.Default.NotificationsNone, "طلبات بانتظار المراجعة", tint = Cyan) }
                 }
             }
         }
@@ -816,7 +816,7 @@ private fun SyncPanel() {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF103B3A)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.CloudQueue, null, tint = Green, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("حالة المزامنة السحابية ستظهر هنا", color = Color(0xFFB9F0DF), fontSize = 10.sp, modifier = Modifier.weight(1f))
+        Text("تتم مزامنة طلبات البقالات تلقائياً عند توفر الاتصال", color = Color(0xFFB9F0DF), fontSize = 10.sp, modifier = Modifier.weight(1f))
         Box(Modifier.size(7.dp).clip(CircleShape).background(Green))
     }
 }
