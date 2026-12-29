@@ -56,12 +56,19 @@ begin
   if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
   if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
 
+  -- Make retries idempotent: only the first archive transition writes an audit row.
   update public.stores
   set is_active = false, archived_at = coalesce(archived_at,now())
   where id = p_store_id and network_id = p_network_id
+    and (is_active or archived_at is null)
   returning * into v_result;
 
-  if not found then raise exception 'STORE_NOT_FOUND'; end if;
+  if not found then
+    select * into v_result from public.stores
+    where id = p_store_id and network_id = p_network_id;
+    if not found then raise exception 'STORE_NOT_FOUND'; end if;
+    return v_result;
+  end if;
 
   insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
   values (p_network_id,(select auth.uid()),'STORE_ARCHIVED','store',v_result.id,'{}'::jsonb);
