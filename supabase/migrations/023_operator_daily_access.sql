@@ -19,6 +19,7 @@ as $$
   );
 $$;
 
+revoke execute on function public.is_network_operator(uuid) from public, anon;
 grant execute on function public.is_network_operator(uuid) to authenticated;
 
 drop policy if exists stores_read_authorized on public.stores;
