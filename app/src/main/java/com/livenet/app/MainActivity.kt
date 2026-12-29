@@ -1007,6 +1007,12 @@ private fun FinancePage(
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialAccount>>(emptyList()) }
     var entries by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialEntry>>(emptyList()) }
+    var receipts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetPaymentReceipt>>(emptyList()) }
+    var reviewReceipt by remember { mutableStateOf<com.livenet.app.data.LiveNetPaymentReceipt?>(null) }
+    var reviewConfirm by remember { mutableStateOf(true) }
+    var reviewNote by remember { mutableStateOf("") }
+    var receiptAccount by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
+    var receiptAccountExpanded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1046,7 +1052,9 @@ private fun FinancePage(
             runCatching {
                 val loadedAccounts = api.fetchFinancialAccounts(session, networkId)
                 val loadedEntries = api.fetchFinancialEntries(session, networkId)
+                val loadedReceipts = api.fetchNetworkPaymentReceipts(session, networkId)
                 members = api.fetchNetworkMembers(session, networkId)
+                receipts = loadedReceipts
                 maintenancePercent = api.fetchNetworkSettings(session, networkId)?.maintenanceFundPercent ?: "0"
                 accounts = loadedAccounts
                 entries = loadedEntries
@@ -1154,6 +1162,36 @@ private fun FinancePage(
                     }
                 }
             }
+            item { SectionTitle("سندات القبض", "مراجعة التحصيلات قبل ترحيلها إلى الحساب المالي") }
+            val pendingReceipts = receipts.filter { it.status == "PENDING" }
+            if (pendingReceipts.isEmpty()) item { EmptyState("لا توجد سندات بانتظار المراجعة", "ستظهر هنا سندات البقالات النقدية والتحويلات البنكية.") }
+            else items(pendingReceipts.size) { index ->
+                val receipt = pendingReceipts[index]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(receipt.storeName.ifBlank { "بقالة" } + " • " + if (receipt.method == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 9.sp)
+                        }
+                        Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (receipt.method == "BANK_TRANSFER" && receipt.note.isNotBlank()) Text(receipt.note, color = TextSoft, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Button(onClick = {
+                            reviewReceipt = receipt
+                            reviewConfirm = true
+                            reviewNote = ""
+                            receiptAccount = accounts.firstOrNull { it.isActive && it.currencyCode == receipt.currencyCode }
+                        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("تأكيد القبض", color = Deep, fontSize = 10.sp) }
+                        OutlinedButton(onClick = {
+                            reviewReceipt = receipt
+                            reviewConfirm = false
+                            reviewNote = ""
+                            receiptAccount = null
+                        }, modifier = Modifier.weight(1f)) { Text("رفض السند", color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                    }
+                }
+            }
             item { SectionTitle("آخر القيود", "سجل مالي محفوظ دون تعديل أو حذف القيود السابقة") }
             if (entries.isEmpty()) item { EmptyState("لا توجد قيود مالية", "ستظهر هنا الإيرادات والمصروفات والمساهمات والسحوبات.") }
             else items(entries.size) { index ->
@@ -1187,6 +1225,52 @@ private fun FinancePage(
                 }
             }
         }
+    }
+
+    reviewReceipt?.let { receipt ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) reviewReceipt = null },
+            containerColor = SurfaceDark,
+            title = { Text(if (reviewConfirm) "تأكيد سند القبض" else "رفض سند القبض", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(receipt.storeName + " • " + receipt.receiptNumber, color = TextSoft, fontSize = 10.sp)
+                    Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (reviewConfirm) {
+                        Box {
+                            OutlinedButton(onClick = { receiptAccountExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(receiptAccount?.name ?: "اختر حساب الإيداع", color = TextMain)
+                            }
+                            DropdownMenu(expanded = receiptAccountExpanded, onDismissRequest = { receiptAccountExpanded = false }) {
+                                accounts.filter { it.isActive && it.currencyCode == receipt.currencyCode && it.type != "personal" }.forEach { account ->
+                                    DropdownMenuItem(text = { Text(account.name) }, onClick = { receiptAccount = account; receiptAccountExpanded = false })
+                                }
+                            }
+                        }
+                        Text("سيُنشأ قيد إيراد واحد مرتبط بالسند عند التأكيد.", color = TextSoft, fontSize = 10.sp)
+                    } else {
+                        OutlinedTextField(value = reviewNote, onValueChange = { reviewNote = it }, label = { Text("سبب الرفض (مطلوب)") })
+                    }
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && (if (reviewConfirm) receiptAccount != null else reviewNote.trim().length >= 2), onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { api.reviewPaymentReceipt(session, receipt.id, reviewConfirm, receiptAccount?.id, reviewNote) }
+                            .onSuccess {
+                                reviewReceipt = null
+                                notice = if (reviewConfirm) "تم تأكيد السند وترحيل الإيراد." else "تم رفض السند."
+                                refresh()
+                            }
+                            .onFailure { error = it.message ?: "تعذرت مراجعة السند" }
+                        busy = false
+                    }
+                }) { Text(if (busy) "جارٍ..." else if (reviewConfirm) "تأكيد وترحيل" else "تأكيد الرفض", color = Cyan) }
+            },
+            dismissButton = { TextButton(onClick = { reviewReceipt = null }) { Text("إلغاء", color = TextSoft) } }
+        )
     }
 
     reversingEntry?.let { entry ->
