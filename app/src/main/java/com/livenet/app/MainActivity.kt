@@ -1451,6 +1451,17 @@ private fun OrderManagementPage(
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("ALL") }
     var orders by remember { mutableStateOf<List<com.livenet.app.data.LiveNetOrder>>(emptyList()) }
+    var stock by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreCardStock>>(emptyList()) }
+    var receipts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetPaymentReceipt>>(emptyList()) }
+    var showSale by remember { mutableStateOf(false) }
+    var saleProduct by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreCardStock?>(null) }
+    var saleQuantity by remember { mutableStateOf("1") }
+    var showReceipt by remember { mutableStateOf(false) }
+    var receiptNumber by remember { mutableStateOf("") }
+    var receiptAmount by remember { mutableStateOf("") }
+    var paymentMethod by remember { mutableStateOf("CASH") }
+    var transferReference by remember { mutableStateOf("") }
+    var receiptNote by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var actionOrder by remember { mutableStateOf<com.livenet.app.data.LiveNetOrder?>(null) }
@@ -1605,9 +1616,12 @@ private fun StorePortalPage(
     fun refresh() {
         scope.launch {
             loading = true
-            runCatching { auth.fetchStoreOrders(session, storeId) }
-                .onSuccess { orders = it; error = null }
-                .onFailure { error = it.message ?: "تعذر تحميل الطلبات" }
+            runCatching {
+                orders = auth.fetchStoreOrders(session, storeId)
+                stock = auth.fetchStoreCardStock(session, storeId)
+                receipts = auth.fetchStorePaymentReceipts(session, storeId)
+                error = null
+            }.onFailure { error = it.message ?: "تعذر تحميل بيانات البقالة" }
             loading = false
         }
     }
@@ -1667,6 +1681,67 @@ private fun StorePortalPage(
             }
         }
     }
+    if (showSale) AlertDialog(
+        onDismissRequest = { if (!sending) showSale = false }, containerColor = SurfaceDark,
+        title = { Text("تسجيل بيع كروت", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                stock.forEach { item ->
+                    FilterChip(selected = saleProduct?.productId == item.productId, onClick = { saleProduct = item }, label = { Text("${item.productName} • متاح ${item.quantityAvailable}") })
+                }
+                OutlinedTextField(value = saleQuantity, onValueChange = { saleQuantity = it.filter(Char::isDigit) }, label = { Text("الكمية") }, singleLine = true)
+                Text("سيتم احتساب سعر الوحدة بالقيمة الاسمية للمنتج.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = { TextButton(enabled = !sending && saleProduct != null && (saleQuantity.toIntOrNull() ?: 0) > 0, onClick = {
+            val item = saleProduct ?: return@TextButton
+            val count = saleQuantity.toIntOrNull() ?: 0
+            if (count > item.quantityAvailable) { error = "الكمية أكبر من الرصيد المتاح"; return@TextButton }
+            sending = true
+            scope.launch {
+                runCatching { auth.recordStoreCardSale(session, storeId, item.productId, count, item.denominationMinor) }
+                    .onSuccess { showSale = false; notice = "تم تسجيل البيع وخصم الكمية من مخزون البقالة."; refresh() }
+                    .onFailure { error = it.message ?: "تعذر تسجيل البيع" }
+                sending = false
+            }
+        }) { Text(if (sending) "جارٍ..." else "تسجيل البيع", color = Cyan) } },
+        dismissButton = { TextButton(onClick = { showSale = false }) { Text("إلغاء", color = TextSoft) } }
+    )
+
+    if (showReceipt) AlertDialog(
+        onDismissRequest = { if (!sending) showReceipt = false }, containerColor = SurfaceDark,
+        title = { Text("إرسال سند قبض", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = receiptNumber, onValueChange = { receiptNumber = it }, label = { Text("رقم السند") }, singleLine = true)
+                OutlinedTextField(value = receiptAmount, onValueChange = { receiptAmount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = paymentMethod == "CASH", onClick = { paymentMethod = "CASH" }, label = { Text("نقدي") })
+                    FilterChip(selected = paymentMethod == "BANK_TRANSFER", onClick = { paymentMethod = "BANK_TRANSFER" }, label = { Text("تحويل بنكي") })
+                }
+                if (paymentMethod == "BANK_TRANSFER") OutlinedTextField(value = transferReference, onValueChange = { transferReference = it }, label = { Text("مرجع التحويل (مطلوب)") }, singleLine = true)
+                OutlinedTextField(value = receiptNote, onValueChange = { receiptNote = it }, label = { Text("ملاحظة (اختياري)") })
+                Text("يظل السند بانتظار مراجعة الإدارة قبل تسجيله كإيراد.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = { TextButton(enabled = !sending && receiptNumber.trim().length >= 2 && (paymentMethod == "CASH" || transferReference.isNotBlank()), onClick = {
+            val code = stock.firstOrNull()?.currencyCode ?: "SAR"
+            val digits = when (code) { "JPY","KRW","CLP","VND","ISK","UGX","XAF","XOF" -> 0; "KWD","BHD","OMR","JOD","TND","LYD","IQD" -> 3; else -> 2 }
+            val minor = runCatching { java.math.BigDecimal(receiptAmount.trim().replace(',', '.')).movePointRight(digits).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact().takeIf { it > 0 } }.getOrNull()
+            if (minor == null) { error = "أدخل مبلغاً صحيحاً وموجباً"; return@TextButton }
+            sending = true
+            scope.launch {
+                runCatching { auth.submitPaymentReceipt(session, storeId, receiptNumber, minor, paymentMethod, transferReference, receiptNote) }
+                    .onSuccess { showReceipt = false; notice = "تم إرسال السند إلى الإدارة للمراجعة."; refresh() }
+                    .onFailure { error = it.message ?: "تعذر إرسال السند" }
+                sending = false
+            }
+        }) { Text(if (sending) "جارٍ..." else "إرسال السند", color = Cyan) } },
+        dismissButton = { TextButton(onClick = { showReceipt = false }) { Text("إلغاء", color = TextSoft) } }
+    )
+
     if (showCreate) AlertDialog(
         onDismissRequest = { if (!sending) showCreate = false },
         containerColor = SurfaceDark,
