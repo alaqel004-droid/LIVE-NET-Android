@@ -83,6 +83,18 @@ class SecureSessionStore(context: Context) {
     }
 }
 
+data class LiveNetNetwork(
+    val id: String,
+    val name: String,
+    val currencyCode: String
+)
+
+data class LiveNetStoreApplication(
+    val status: String,
+    val storeName: String,
+    val reviewNote: String
+)
+
 data class LiveNetStore(
     val id: String,
     val name: String,
@@ -176,6 +188,53 @@ class SupabaseAuthRepository(context: Context) {
         storeId: String
     ) = callRpc("archive_network_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId))
+
+    suspend fun fetchJoinableNetworks(
+        session: LiveNetSession
+    ): List<LiveNetNetwork> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/list_active_networks")
+            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Authorization", "Bearer " + session.accessToken)
+            .addHeader("Content-Type", "application/json")
+            .post(JSONObject().toString().toRequestBody(jsonType))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("تعذر تحميل الشبكات المتاحة (HTTP ${response.code})")
+            val rows = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    add(LiveNetNetwork(row.getString("network_id"), row.optString("network_name"), row.optString("currency_code")))
+                }
+            }
+        }
+    }
+
+    suspend fun fetchMyStoreApplication(
+        session: LiveNetSession
+    ): LiveNetStoreApplication? = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/store_applications?applicant_user_id=eq.${session.userId}&select=status,store_name,review_note,created_at&order=created_at.desc&limit=1",
+            session.accessToken
+        )
+        if (rows.length() == 0) null else rows.getJSONObject(0).let {
+            LiveNetStoreApplication(it.optString("status"), it.optString("store_name"), it.optString("review_note"))
+        }
+    }
+
+    suspend fun submitStoreApplication(
+        session: LiveNetSession,
+        networkId: String,
+        storeName: String,
+        contactName: String,
+        phone: String
+    ) = callRpc("submit_store_application", session, JSONObject()
+        .put("p_network_id", networkId)
+        .put("p_store_name", storeName.trim())
+        .put("p_contact_name", contactName.trim())
+        .put("p_phone", phone.trim()))
 
     suspend fun fetchNetworkStores(
         session: LiveNetSession,
