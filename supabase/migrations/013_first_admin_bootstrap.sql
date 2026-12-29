@@ -56,6 +56,14 @@ begin
   insert into public.network_settings(network_id,maintenance_fund_percent,updated_by)
   values (v_network.id,0,v_user_id);
 
+  -- Create the two network-owned base accounts only. Personal accounts are
+  -- intentionally created later after their respective owners are selected.
+  insert into public.financial_accounts(
+    network_id,account_key,account_name,account_type,owner_user_id,currency_code
+  ) values
+    (v_network.id,'MAIN_CASHBOX','الصندوق الرئيسي','cashbox',null,v_currency),
+    (v_network.id,'MAINTENANCE_FUND','صندوق الصيانة والتطوير','network_fund',null,v_currency);
+
   insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
   values (
     v_network.id,v_user_id,'FIRST_NETWORK_BOOTSTRAPPED','network',v_network.id,
