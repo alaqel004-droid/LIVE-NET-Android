@@ -9,7 +9,7 @@ create extension if not exists pgcrypto;
 create table public.networks (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  currency_code text not null default 'YER',
+  currency_code text not null,
   timezone text not null default 'Asia/Aden',
   created_at timestamptz not null default now(),
   is_active boolean not null default true
