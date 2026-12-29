@@ -558,6 +558,7 @@ private fun Dashboard(
     val context = androidx.compose.ui.platform.LocalContext.current
     val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
     var summary by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialSummary?>(null) }
+    var recentEntries by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialEntry>>(emptyList()) }
     var summaryError by remember { mutableStateOf<String?>(null) }
     var summaryLoading by remember { mutableStateOf(true) }
     LaunchedEffect(networkId, session.userId) {
@@ -570,6 +571,8 @@ private fun Dashboard(
             api.fetchFinancialSummary(session, networkId, start, end)
         }.onSuccess { summary = it; summaryError = null }
             .onFailure { summaryError = it.message ?: "تعذر تحميل الملخص المالي" }
+        runCatching { api.fetchFinancialEntries(session, networkId, 5) }
+            .onSuccess { recentEntries = it }
         summaryLoading = false
     }
     fun money(value: Long): String {
@@ -624,7 +627,7 @@ private fun Dashboard(
                 }
             }
         }
-        item { RecentPanel() }
+        item { RecentPanel(recentEntries) }
         item { SyncPanel() }
     }
 }
@@ -772,18 +775,32 @@ private fun ActionCard(title: String, subtitle: String, icon: ImageVector, modif
 }
 
 @Composable
-private fun RecentPanel() {
+private fun RecentPanel(entries: List<com.livenet.app.data.LiveNetFinancialEntry>) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceDark).padding(16.dp)) {
-        Text("آخر العمليات", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(13.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.History, null, tint = Cyan)
+        Text("آخر القيود المالية", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(9.dp))
+        if (entries.isEmpty()) {
+            Text("لا توجد قيود مالية مسجلة حتى الآن.", color = TextSoft, fontSize = 10.sp)
+        } else entries.take(4).forEach { entry ->
+            val label = when (entry.type) {
+                "INCOME" -> "إيراد"
+                "EXPENSE" -> "مصروف"
+                "TRANSFER_IN", "TRANSFER_OUT" -> "تحويل"
+                "PERSONAL_CONTRIBUTION" -> "مساهمة شخصية"
+                "PERSONAL_WITHDRAWAL" -> "سحب شخصي"
+                "OPENING_BALANCE" -> "رصيد افتتاحي"
+                "REVERSAL" -> "قيد عكسي"
+                else -> entry.type
             }
-            Spacer(Modifier.width(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("لا توجد عمليات مسجلة", color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text("ستظهر هنا أحدث المبيعات والطلبات", color = TextSoft, fontSize = 9.sp)
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(31.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.History, null, tint = Cyan, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(label, color = TextSoft, fontSize = 9.sp)
+                }
             }
         }
     }
