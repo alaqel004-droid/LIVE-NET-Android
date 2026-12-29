@@ -1421,7 +1421,7 @@ private fun FinancePage(
                     }
                     Text(formatMinor(account.balanceMinor, account.currencyCode), color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 9.dp))
                     Text("الرصيد الحالي", color = TextSoft, fontSize = 9.sp)
-                    if (entries.none { it.accountId == account.id && it.type == "OPENING_BALANCE" }) {
+                    if (!account.hasOpeningBalance) {
                         TextButton(onClick = { openingAccount = account; openingAmount = ""; openingDescription = "رصيد افتتاحي"; error = null }) {
                             Text("تسجيل الرصيد الافتتاحي", color = Cyan, fontSize = 10.sp)
                         }
