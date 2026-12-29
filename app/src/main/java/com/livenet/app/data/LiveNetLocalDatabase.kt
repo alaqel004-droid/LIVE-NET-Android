@@ -139,6 +139,28 @@ class LiveNetLocalDatabase(context: Context) :
         return id
     }
 
+    data class OrderSummary(
+        val id: String, val storeId: String, val storeName: String, val description: String,
+        val quantity: Int, val totalMinor: Long, val status: String, val createdAt: Long,
+        val rejectionReason: String
+    )
+
+    fun listOrders(status: String? = null): List<OrderSummary> {
+        require(status == null || status in setOf("PENDING", "APPROVED", "REJECTED"))
+        val rows = mutableListOf<OrderSummary>()
+        val filter = if (status == null) "" else "WHERE o.status=?"
+        val sql = """SELECT o.id, o.store_id, s.name, o.item_description, o.quantity,
+            o.total_minor, o.status, o.created_at, COALESCE(o.rejection_reason, '')
+            FROM orders o INNER JOIN stores s ON s.id=o.store_id $filter
+            ORDER BY o.created_at DESC"""
+        readableDatabase.rawQuery(sql, if (status == null) null else arrayOf(status)).use { c ->
+            while (c.moveToNext()) rows += OrderSummary(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3),
+                c.getInt(4), c.getLong(5), c.getString(6), c.getLong(7), c.getString(8)
+            )
+        }
+        return rows
+    }
     /** Approval or rejection is an explicit administrator action. */
     fun reviewOrder(orderId: String, approved: Boolean, reviewerId: String, reason: String = "", now: Long): Boolean {
         require(reviewerId.isNotBlank())
