@@ -773,7 +773,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF103B3A)).padding(12.dp)) {
                     Text("حفظ محلي آمن", color = Color(0xFFB9F0DF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("عمليات بانتظار المزامنة: $pendingCount", color = Color(0xFFB9F0DF), fontSize = 10.sp)
-                    Text("تُحفظ التغييرات في قاعدة البيانات وسجل الانتظار. لم يتم تفعيل الإرسال إلى Supabase بعد.", color = TextSoft, fontSize = 10.sp)
+                    Text("تُحفظ التغييرات محلياً وتُرسل تلقائياً إلى الخادم عند توفر الاتصال. قد تبقى بعض العمليات معلّقة حتى اكتمال ربط صلاحيات الخادم.", color = TextSoft, fontSize = 10.sp)
                 }
             }
         }
