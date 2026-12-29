@@ -330,16 +330,81 @@ private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit)
                     item { ModuleRow("التقارير والتحليلات", "المؤشرات والرسوم البيانية", Icons.Default.Analytics) { back("reports") } }
                     item { ModuleRow("الإعدادات", "إعدادات التطبيق والهوية", Icons.Default.Settings) { back("settings") } }
                 }
-                else -> item {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SurfaceDark).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.HourglassEmpty, null, tint = Cyan, modifier = Modifier.size(30.dp))
-                        Spacer(Modifier.height(10.dp))
-                        Text("القسم جاهز لاستكمال الوظائف", color = TextMain, fontWeight = FontWeight.Bold)
-                        Text("لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.", color = TextSoft, fontSize = 10.sp)
-                    }
+                "cards" -> {
+                    item { DataSummaryRow("إجمالي الكروت المباعة", "—", "بعد تسجيل عمليات البيع", Icons.Default.Sell) }
+                    item { DataSummaryRow("قيمة المبيعات", "—", "لا توجد حركات مالية مسجلة", Icons.Default.Payments) }
+                    item { SectionTitle("إدارة المبيعات", "عمليات البيع والتسليم للبقالات") }
+                    item { ModuleRow("سجل المبيعات", "عرض عمليات البيع والفواتير", Icons.Default.Receipt) { } }
+                    item { ModuleRow("تسليم كروت لبقالة", "تسجيل الكميات المسلّمة وربطها بالبقالة", Icons.Default.LocalShipping) { } }
+                    item { EmptyState("لا توجد مبيعات حتى الآن", "ستظهر عمليات البيع الفعلية بعد تفعيل التسجيل.") }
                 }
+                "orders" -> {
+                    item { DataSummaryRow("طلبات بانتظار المراجعة", "—", "من الطلبات الواردة", Icons.Default.PendingActions) }
+                    item { SectionTitle("متابعة الطلبات", "كل طلب يحتاج اعتماد الإدارة") }
+                    item { ModuleRow("الطلبات الجديدة", "مراجعة التفاصيل قبل الموافقة أو الرفض", Icons.Default.MarkEmailUnread) { } }
+                    item { ModuleRow("الطلبات المعتمدة", "الطلبات التي تمت الموافقة عليها", Icons.Default.TaskAlt) { } }
+                    item { ModuleRow("الطلبات المرفوضة", "سجل الطلبات التي تم رفضها", Icons.Default.Block) { } }
+                    item { EmptyState("لا توجد طلبات معروضة", "ستظهر الطلبات عند ربط حسابات البقالات.") }
+                }
+                "finance" -> {
+                    item { DataSummaryRow("إجمالي الأرصدة", "—", "تُعرض بعد إدخال الأرصدة الفعلية", Icons.Default.AccountBalance) }
+                    item { SectionTitle("الحسابات المالية", "فصل واضح بين الأرصدة والحركات") }
+                    item { ModuleRow("الصندوق الرئيسي", "الإيرادات والمصروفات والحركة النقدية", Icons.Default.AccountBalanceWallet) { } }
+                    item { ModuleRow("حساب تطوير وصيانة الشبكة", "مخصص للصيانة والتطوير", Icons.Default.BuildCircle) { } }
+                    item { ModuleRow("الحسابات الشخصية", "المساهمات والسحوبات والمستحقات", Icons.Default.PeopleAlt) { } }
+                    item { ModuleRow("سندات القبض والتحويل", "توثيق التحصيلات ووسائل الدفع", Icons.Default.ReceiptLong) { } }
+                    item { EmptyState("لا توجد حركات مالية مسجلة", "لن تظهر أرصدة أو أرباح افتراضية.") }
+                }
+                "devices" -> {
+                    item { DataSummaryRow("الأجهزة المسجلة", "—", "بانتظار ربط بيانات الأجهزة", Icons.Default.Router) }
+                    item { SectionTitle("مراقبة الشبكة", "حالة الأجهزة والاتصال") }
+                    item { ModuleRow("قائمة الأجهزة", "الأجهزة المرتبطة بالشبكة", Icons.Default.Devices) { } }
+                    item { ModuleRow("حالة الاتصال", "مؤشرات الاتصال وآخر تحديث", Icons.Default.Wifi) { } }
+                    item { EmptyState("لم يتم ربط بيانات الأجهزة", "ستظهر الحالة الفعلية بعد إعداد مصدر بيانات الشبكة.") }
+                }
+                "reports" -> {
+                    item { DataSummaryRow("ملخص الفترة", "—", "لا توجد بيانات كافية للتقرير", Icons.Default.Analytics) }
+                    item { SectionTitle("التقارير", "تقارير مبنية على الحركات الفعلية") }
+                    item { ModuleRow("تقرير المبيعات", "مبيعات الكروت حسب الفترة والبقالة", Icons.Default.InsertChart) { } }
+                    item { ModuleRow("التقرير المالي", "الإيرادات والمصروفات وصافي الحركة", Icons.Default.Assessment) { } }
+                    item { ModuleRow("تقرير الأرصدة", "أرصدة البقالات والحسابات", Icons.Default.Summarize) { } }
+                    item { EmptyState("التقارير غير متاحة بعد", "ستُنشأ تلقائياً عند توفر بيانات تشغيلية فعلية.") }
+                }
+                "settings" -> {
+                    item { SectionTitle("إعدادات النظام", "خيارات التحكم والتهيئة") }
+                    item { ModuleRow("هوية التطبيق", "الاسم والشعار والمظهر", Icons.Default.Palette) { } }
+                    item { ModuleRow("المستخدمون والصلاحيات", "إدارة الوصول حسب الدور", Icons.Default.AdminPanelSettings) { } }
+                    item { ModuleRow("الأمان والأجهزة", "قفل التطبيق وسجل الدخول", Icons.Default.Security) { } }
+                    item { ModuleRow("المزامنة والنسخ الاحتياطي", "حالة الاتصال ومزامنة البيانات", Icons.Default.CloudSync) { } }
+                    item { EmptyState("الإعدادات التفصيلية قيد الإعداد", "لن يتم تفعيل خيار قبل ربطه بوظيفته الفعلية.") }
+                }
+                else -> item { EmptyState("القسم قيد الإعداد", "لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.") }
             }
         }
+    }
+}
+
+@Composable
+private fun DataSummaryRow(title: String, value: String, note: String, icon: ImageVector) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFF174A7F), SurfaceDark))).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(43.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF2465A4)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Cyan) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = TextSoft, fontSize = 11.sp)
+            Text(value, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            Text(note, color = TextSoft, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, note: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SurfaceDark).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.Inbox, null, tint = Color(0xFF7895B5), modifier = Modifier.size(29.dp))
+        Spacer(Modifier.height(9.dp))
+        Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(note, color = TextSoft, fontSize = 10.sp)
     }
 }
 
