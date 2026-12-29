@@ -108,6 +108,8 @@ data class LiveNetStore(
     val archived: Boolean
 )
 
+data class LiveNetNetworkSettings(val maintenanceFundPercent: String)
+
 data class LiveNetNetworkMember(val userId: String, val fullName: String, val role: String)
 
 data class LiveNetFinancialAccount(
@@ -284,6 +286,22 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_store_name", storeName.trim())
         .put("p_contact_name", contactName.trim())
         .put("p_phone", phone.trim()))
+
+    suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_fund_percent", session.accessToken)
+        if (rows.length() == 0) null else LiveNetNetworkSettings(rows.getJSONObject(0).optString("maintenance_fund_percent", "0"))
+    }
+
+    suspend fun updateMaintenanceFundPercent(session: LiveNetSession, networkId: String, percent: String) =
+        callRpc("update_network_settings", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_maintenance_fund_percent", percent.toBigDecimal()))
+
+    suspend fun recordOpeningBalance(session: LiveNetSession, accountId: String, amountMinor: Long, description: String) =
+        callRpc("record_account_opening_balance", session, JSONObject()
+            .put("p_account_id", accountId)
+            .put("p_amount_minor", amountMinor)
+            .put("p_description", description.trim()))
 
     suspend fun fetchNetworkMembers(session: LiveNetSession, networkId: String): List<LiveNetNetworkMember> = withContext(Dispatchers.IO) {
         val rows = get(
