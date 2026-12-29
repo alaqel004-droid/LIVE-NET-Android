@@ -60,7 +60,8 @@ begin
   from public.financial_transfer_requests
   where network_id = v_network_id and client_transfer_id = p_client_transfer_id;
   if found then
-    if v_existing.source_account_id <> p_source_account_id
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.source_account_id <> p_source_account_id
        or v_existing.destination_account_id <> p_destination_account_id
        or v_existing.amount_minor <> p_amount_minor
        or v_existing.description <> v_description then
