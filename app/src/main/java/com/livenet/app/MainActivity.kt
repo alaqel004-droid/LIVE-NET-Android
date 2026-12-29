@@ -142,6 +142,7 @@ private fun LiveNetApp() {
                     storeId = access!!.storeId!!,
                     storeName = access!!.storeName ?: "بقالتك",
                     networkId = access!!.networkId!!,
+                    currencyCode = access!!.currencyCode ?: "SAR",
                     auth = auth,
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
@@ -1598,6 +1599,7 @@ private fun StorePortalPage(
     storeId: String,
     storeName: String,
     networkId: String,
+    currencyCode: String,
     auth: com.livenet.app.data.SupabaseAuthRepository,
     onSignOut: () -> Unit
 ) {
@@ -1727,7 +1729,7 @@ private fun StorePortalPage(
             }
         },
         confirmButton = { TextButton(enabled = !sending && receiptNumber.trim().length >= 2 && (paymentMethod == "CASH" || transferReference.isNotBlank()), onClick = {
-            val code = stock.firstOrNull()?.currencyCode ?: "SAR"
+            val code = currencyCode
             val digits = when (code) { "JPY","KRW","CLP","VND","ISK","UGX","XAF","XOF" -> 0; "KWD","BHD","OMR","JOD","TND","LYD","IQD" -> 3; else -> 2 }
             val minor = runCatching { java.math.BigDecimal(receiptAmount.trim().replace(',', '.')).movePointRight(digits).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact().takeIf { it > 0 } }.getOrNull()
             if (minor == null) { error = "أدخل مبلغاً صحيحاً وموجباً"; return@TextButton }
