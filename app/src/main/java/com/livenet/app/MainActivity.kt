@@ -89,6 +89,16 @@ private fun LiveNetApp() {
                         runCatching { auth.loadAccess(newSession) }
                             .onSuccess { access = it; accessError = null }
                             .onFailure { accessError = it.message ?: "تعذر التحقق من الصلاحيات" }
+                    },
+                    onSignUp = { fullName, email, password ->
+                        val newSession = auth.signUp(email, password, fullName)
+                        if (newSession != null) {
+                            session = newSession
+                            runCatching { auth.loadAccess(newSession) }
+                                .onSuccess { access = it; accessError = null }
+                                .onFailure { accessError = it.message ?: "تعذر التحقق من الصلاحيات" }
+                        }
+                        newSession != null
                     }
                 )
                 accessError != null -> AccessStatusScreen(
@@ -218,9 +228,15 @@ private fun FirstNetworkSetupScreen(
 }
 
 @Composable
-private fun AuthScreen(onSignIn: suspend (String, String) -> Unit) {
+private fun AuthScreen(
+    onSignIn: suspend (String, String) -> Unit,
+    onSignUp: suspend (String, String, String) -> Boolean
+) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var fullName by remember { mutableStateOf("") }
+    var registering by remember { mutableStateOf(false) }
+    var success by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -233,12 +249,21 @@ private fun AuthScreen(onSignIn: suspend (String, String) -> Unit) {
     ) {
         Header()
         Spacer(Modifier.height(30.dp))
-        Text("تسجيل الدخول", color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+        Text(if (registering) "إنشاء حساب جديد" else "تسجيل الدخول", color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(7.dp))
-        Text("استخدم حساب LIVE NET المعتمد", color = TextSoft, fontSize = 12.sp)
+        Text(if (registering) "أنشئ حسابك للبدء في إعداد الشبكة أو طلب الانضمام" else "استخدم حساب LIVE NET المعتمد", color = TextSoft, fontSize = 12.sp)
         Spacer(Modifier.height(23.dp))
+        if (registering) {
+            OutlinedTextField(
+                value = fullName, onValueChange = { fullName = it; error = null },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("الاسم الكامل") },
+                leadingIcon = { Icon(Icons.Default.Person, null, tint = Cyan) }
+            )
+            Spacer(Modifier.height(9.dp))
+        }
         OutlinedTextField(
-            value = email, onValueChange = { email = it; error = null },
+            value = email, onValueChange = { email = it; error = null; success = null },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("البريد الإلكتروني") },
             leadingIcon = { Icon(Icons.Default.Email, null, tint = Cyan) }
@@ -255,26 +280,36 @@ private fun AuthScreen(onSignIn: suspend (String, String) -> Unit) {
             Spacer(Modifier.height(9.dp))
             Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp)
         }
+        success?.let {
+            Spacer(Modifier.height(9.dp))
+            Text(it, color = Green, fontSize = 11.sp)
+        }
         Spacer(Modifier.height(19.dp))
         Button(
             onClick = {
                 busy = true
                 error = null
                 scope.launch {
-                    runCatching { onSignIn(email, password) }
-                        .onFailure { error = it.message ?: "تعذر تسجيل الدخول" }
+                    runCatching {
+                        if (registering) {
+                            val hasSession = onSignUp(fullName, email, password)
+                            if (!hasSession) success = "تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده ثم سجّل الدخول."
+                        } else onSignIn(email, password)
+                    }.onFailure { error = it.message ?: if (registering) "تعذر إنشاء الحساب" else "تعذر تسجيل الدخول" }
                     busy = false
                 }
             },
-            enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+            enabled = !busy && email.isNotBlank() && password.length >= 8 && (!registering || fullName.trim().length >= 2),
             modifier = Modifier.fillMaxWidth().height(51.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Blue)
         ) {
             if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(19.dp), strokeWidth = 2.dp)
-            else Text("دخول آمن", fontWeight = FontWeight.Bold)
+            else Text(if (registering) "إنشاء الحساب" else "دخول آمن", fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(14.dp))
+        TextButton(onClick = { registering = !registering; error = null; success = null }) {
+            Text(if (registering) "لديك حساب؟ تسجيل الدخول" else "مستخدم جديد؟ إنشاء حساب", color = Cyan)
+        }
         Text("تُحفظ جلسة الدخول مشفّرة على الجهاز.", color = TextSoft, fontSize = 10.sp)
     }
 }
