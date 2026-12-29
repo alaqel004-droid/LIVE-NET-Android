@@ -179,7 +179,8 @@ private fun AuthScreen(onSignIn: suspend (String, String) -> com.livenet.app.dat
             value = password, onValueChange = { password = it; error = null },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("كلمة المرور") },
-            leadingIcon = { Icon(Icons.Default.Lock, null, tint = Cyan) }
+            leadingIcon = { Icon(Icons.Default.Lock, null, tint = Cyan) },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
         )
         error?.let {
             Spacer(Modifier.height(9.dp))
