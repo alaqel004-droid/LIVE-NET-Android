@@ -53,7 +53,8 @@ begin
     and movement_type = 'DELIVERY'
     and client_delivery_id = p_client_delivery_id;
   if found then
-    if v_existing.batch_id <> p_batch_id
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.batch_id <> p_batch_id
        or v_existing.store_id <> p_store_id
        or v_existing.quantity_delta <> p_quantity
        or v_existing.note <> trim(coalesce(p_note,'')) then
@@ -135,7 +136,8 @@ begin
   from public.card_sales
   where store_id = p_store_id and client_sale_id = p_client_sale_id;
   if found then
-    if v_existing.product_id <> p_product_id
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.product_id <> p_product_id
        or v_existing.quantity <> p_quantity
        or v_existing.unit_price_minor <> p_unit_price_minor then
       raise exception 'CLIENT_SALE_ID_CONFLICT';
