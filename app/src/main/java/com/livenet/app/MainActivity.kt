@@ -1008,6 +1008,18 @@ private fun FinancePage(
     var accounts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialAccount>>(emptyList()) }
     var entries by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialEntry>>(emptyList()) }
     var receipts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetPaymentReceipt>>(emptyList()) }
+    var allocations by remember { mutableStateOf<List<com.livenet.app.data.LiveNetMaintenanceAllocation>>(emptyList()) }
+    var showAllocation by remember { mutableStateOf(false) }
+    var periodStart by remember {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time))
+    }
+    var periodEnd by remember {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.DAY_OF_MONTH, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+        mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time))
+    }
     var reviewReceipt by remember { mutableStateOf<com.livenet.app.data.LiveNetPaymentReceipt?>(null) }
     var reviewConfirm by remember { mutableStateOf(true) }
     var reviewNote by remember { mutableStateOf("") }
@@ -1053,8 +1065,10 @@ private fun FinancePage(
                 val loadedAccounts = api.fetchFinancialAccounts(session, networkId)
                 val loadedEntries = api.fetchFinancialEntries(session, networkId)
                 val loadedReceipts = api.fetchNetworkPaymentReceipts(session, networkId)
+                val loadedAllocations = api.fetchMaintenanceAllocations(session, networkId)
                 members = api.fetchNetworkMembers(session, networkId)
                 receipts = loadedReceipts
+                allocations = loadedAllocations
                 maintenancePercent = api.fetchNetworkSettings(session, networkId)?.maintenanceFundPercent ?: "0"
                 accounts = loadedAccounts
                 entries = loadedEntries
@@ -1162,6 +1176,27 @@ private fun FinancePage(
                     }
                 }
             }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp)) {
+                    Text("توزيع مخصص الصيانة والتطوير", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("يُحسب من صافي الربح المحقق للفترة، ثم يُحوّل المبلغ إلى حساب المخصص.", color = TextSoft, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                    Button(onClick = { showAllocation = true; error = null }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                        Text("إقفال فترة وتحويل المخصص")
+                    }
+                }
+            }
+            item { SectionTitle("سجل تخصيص الصيانة", "فترات تم إقفالها وتحويل مخصصها") }
+            if (allocations.isEmpty()) item { EmptyState("لا توجد فترات مخصصة", "سيظهر هنا سجل التحويلات الدورية إلى صندوق الصيانة.") }
+            else items(allocations.size) { index ->
+                val allocation = allocations[index]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceDark).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(allocation.periodStart + " إلى " + allocation.periodEnd, color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("ربح الفترة: ${formatMinor(allocation.profitMinor, accounts.firstOrNull()?.currencyCode ?: "")} • ${allocation.percent}%", color = TextSoft, fontSize = 9.sp)
+                    }
+                    Text(formatMinor(allocation.amountMinor, accounts.firstOrNull()?.currencyCode ?: ""), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             item { SectionTitle("سندات القبض", "مراجعة التحصيلات قبل ترحيلها إلى الحساب المالي") }
             val pendingReceipts = receipts.filter { it.status == "PENDING" }
             if (pendingReceipts.isEmpty()) item { EmptyState("لا توجد سندات بانتظار المراجعة", "ستظهر هنا سندات البقالات النقدية والتحويلات البنكية.") }
@@ -1226,6 +1261,32 @@ private fun FinancePage(
             }
         }
     }
+
+    if (showAllocation) AlertDialog(
+        onDismissRequest = { if (!busy) showAllocation = false },
+        containerColor = SurfaceDark,
+        title = { Text("إقفال فترة مالية", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = periodStart, onValueChange = { periodStart = it }, label = { Text("بداية الفترة YYYY-MM-DD") }, singleLine = true)
+                OutlinedTextField(value = periodEnd, onValueChange = { periodEnd = it }, label = { Text("نهاية الفترة YYYY-MM-DD") }, singleLine = true)
+                Text("سيحسب الخادم الإيرادات ناقص المصروفات خلال الفترة، ويحوّل النسبة المعتمدة من الصندوق الرئيسي إلى صندوق الصيانة. لا تُحتسب الحسابات الشخصية.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && periodStart.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && periodEnd.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && periodEnd >= periodStart, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { api.allocateMaintenanceProfit(session, networkId, periodStart, periodEnd) }
+                        .onSuccess { showAllocation = false; notice = "تم إقفال الفترة وتسجيل مخصص الصيانة."; refresh() }
+                        .onFailure { error = it.message ?: "تعذر إقفال الفترة أو سبق تخصيصها" }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ..." else "احتساب وتحويل", color = Cyan) }
+        },
+        dismissButton = { TextButton(onClick = { showAllocation = false }) { Text("إلغاء", color = TextSoft) } }
+    )
 
     reviewReceipt?.let { receipt ->
         AlertDialog(
