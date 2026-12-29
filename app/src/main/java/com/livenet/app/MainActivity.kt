@@ -1281,9 +1281,9 @@ private fun CardManagementPage(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
-                    OutlinedButton(onClick = { batchMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedBatch?.let { batches.firstOrNull { b -> b.id == it.id }?.label } ?: "اختر الدفعة", color = TextMain) }
+                    OutlinedButton(onClick = { batchMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedBatch?.let { batch -> (products.firstOrNull { it.id == batch.productId }?.name ?: "منتج") + " • " + batch.label } ?: "اختر الدفعة", color = TextMain) }
                     DropdownMenu(expanded = batchMenu, onDismissRequest = { batchMenu = false }) {
-                        batches.filter { it.quantityRemaining > 0 }.forEach { batch -> DropdownMenuItem(text = { Text(batch.label + " • متبقي " + batch.quantityRemaining) }, onClick = { selectedBatch = batch; batchMenu = false }) }
+                        batches.filter { it.quantityRemaining > 0 }.forEach { batch -> DropdownMenuItem(text = { Text((products.firstOrNull { it.id == batch.productId }?.name ?: "منتج") + " • " + batch.label + " • متبقي " + batch.quantityRemaining) }, onClick = { selectedBatch = batch; batchMenu = false }) }
                     }
                 }
                 Box {
