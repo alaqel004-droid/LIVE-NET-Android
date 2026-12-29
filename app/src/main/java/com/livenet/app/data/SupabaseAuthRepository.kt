@@ -730,7 +730,18 @@ class SupabaseAuthRepository(context: Context) {
                     }.getOrNull().orEmpty()
                     throw IllegalStateException(message.ifBlank { "فشلت عملية المزامنة (HTTP ${response.code})" })
                 }
-                if (raw.isBlank()) JSONObject() else JSONObject(raw)
+                if (raw.isBlank()) {
+                    JSONObject()
+                } else {
+                    when (val parsed = org.json.JSONTokener(raw).nextValue()) {
+                        is JSONObject -> parsed
+                        is org.json.JSONArray -> {
+                            if (parsed.length() > 0 && parsed.opt(0) is JSONObject) parsed.getJSONObject(0)
+                            else JSONObject().put("data", parsed)
+                        }
+                        else -> JSONObject().put("value", parsed)
+                    }
+                }
             }
         }
 
