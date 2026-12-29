@@ -26,7 +26,7 @@ begin
   if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
   if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
   if length(trim(coalesce(p_receipt_number,''))) < 2 then raise exception 'RECEIPT_NUMBER_REQUIRED'; end if;
-  if p_payment_method not in ('CASH','BANK_TRANSFER') then raise exception 'INVALID_PAYMENT_METHOD'; end if;
+  if p_payment_method is null or p_payment_method not in ('CASH','BANK_TRANSFER') then raise exception 'INVALID_PAYMENT_METHOD'; end if;
   if p_payment_method = 'BANK_TRANSFER' and length(coalesce(v_reference,'')) = 0 then
     raise exception 'TRANSFER_REFERENCE_REQUIRED';
   end if;
