@@ -804,6 +804,7 @@ private fun CardManagementPage(
     var batchQuantity by remember { mutableStateOf("") }
     var batchCost by remember { mutableStateOf("0") }
     var deliveryQuantity by remember { mutableStateOf("") }
+    var deliveryRequestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var deliveryNote by remember { mutableStateOf("") }
     var selectedProduct by remember { mutableStateOf<com.livenet.app.data.LiveNetCardProduct?>(null) }
     var selectedBatch by remember { mutableStateOf<com.livenet.app.data.LiveNetCardBatch?>(null) }
@@ -866,7 +867,7 @@ private fun CardManagementPage(
                     Button(onClick = { productName = ""; denomination = ""; showProduct = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("منتج جديد", fontSize = 10.sp) }
                     OutlinedButton(onClick = { batchLabel = ""; batchQuantity = ""; batchCost = "0"; showBatch = true; error = null }, modifier = Modifier.weight(1f), enabled = products.isNotEmpty()) { Text("دفعة كروت", fontSize = 10.sp) }
                 }
-                Button(onClick = { deliveryQuantity = ""; deliveryNote = ""; showDelivery = true; error = null }, modifier = Modifier.fillMaxWidth(), enabled = batches.any { it.quantityRemaining > 0 } && stores.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176B62))) {
+                Button(onClick = { deliveryQuantity = ""; deliveryNote = ""; deliveryRequestId = java.util.UUID.randomUUID().toString(); showDelivery = true; error = null }, modifier = Modifier.fillMaxWidth(), enabled = batches.any { it.quantityRemaining > 0 } && stores.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176B62))) {
                     Icon(Icons.Default.LocalShipping, null); Spacer(Modifier.width(7.dp)); Text("تسليم كروت إلى بقالة")
                 }
             }
@@ -985,7 +986,7 @@ private fun CardManagementPage(
             if (quantity > batch.quantityRemaining) { error = "الكمية أكبر من المتبقي في الدفعة"; return@TextButton }
             busy = true
             scope.launch {
-                runCatching { api.deliverCardsToStore(session, batch.id, store.id, quantity, deliveryNote) }
+                runCatching { api.deliverCardsToStore(session, batch.id, store.id, quantity, deliveryNote, deliveryRequestId) }
                     .onSuccess { showDelivery = false; notice = "تم تسليم الكروت وتحديث مخزون البقالة."; refresh() }
                     .onFailure { error = it.message ?: "تعذر تسليم الكروت" }
                 busy = false
@@ -1747,6 +1748,7 @@ private fun StorePortalPage(
     var showSale by remember { mutableStateOf(false) }
     var saleProduct by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreCardStock?>(null) }
     var saleQuantity by remember { mutableStateOf("1") }
+    var saleRequestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var showReceipt by remember { mutableStateOf(false) }
     var receiptNumber by remember { mutableStateOf("") }
     var receiptAmount by remember { mutableStateOf("") }
@@ -1801,7 +1803,7 @@ private fun StorePortalPage(
             Text("إنشاء طلب جديد", fontWeight = FontWeight.Bold)
         }
         Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { saleProduct = stock.firstOrNull { it.quantityAvailable > 0 }; saleQuantity = "1"; showSale = true; error = null }, enabled = stock.any { it.quantityAvailable > 0 }, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { saleProduct = stock.firstOrNull { it.quantityAvailable > 0 }; saleQuantity = "1"; saleRequestId = java.util.UUID.randomUUID().toString(); showSale = true; error = null }, enabled = stock.any { it.quantityAvailable > 0 }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.Sell, null); Spacer(Modifier.width(4.dp)); Text("تسجيل بيع")
             }
             OutlinedButton(onClick = { receiptNumber = ""; receiptAmount = ""; paymentMethod = "CASH"; transferReference = ""; receiptNote = ""; showReceipt = true; error = null }, modifier = Modifier.weight(1f)) {
@@ -1875,7 +1877,7 @@ private fun StorePortalPage(
             if (count > item.quantityAvailable) { error = "الكمية أكبر من الرصيد المتاح"; return@TextButton }
             sending = true
             scope.launch {
-                runCatching { auth.recordStoreCardSale(session, storeId, item.productId, count, item.denominationMinor) }
+                runCatching { auth.recordStoreCardSale(session, storeId, item.productId, count, item.denominationMinor, saleRequestId) }
                     .onSuccess { showSale = false; notice = "تم تسجيل البيع وخصم الكمية من مخزون البقالة."; refresh() }
                     .onFailure { error = it.message ?: "تعذر تسجيل البيع" }
                 sending = false
