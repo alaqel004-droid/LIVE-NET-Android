@@ -39,6 +39,16 @@ class LiveNetSyncWorker(
                             )
                         }
                     }
+                    change.entityType == "order" && change.operation == "UPSERT" -> {
+                        api.submitStoreOrder(
+                            session = session,
+                            storeId = payload.getString("store_id"),
+                            clientRequestId = change.entityId,
+                            description = payload.getString("description"),
+                            quantity = payload.getInt("quantity"),
+                            totalMinor = payload.getLong("total_minor")
+                        )
+                    }
                     change.entityType == "order" && change.operation == "REVIEW" -> {
                         val status = payload.optString("status")
                         if (status != "APPROVED" && status != "REJECTED") {
