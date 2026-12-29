@@ -25,6 +25,16 @@ data class LiveNetSession(
     val email: String
 )
 
+data class LiveNetAccess(
+    val profileRole: String,
+    val isActive: Boolean,
+    val networkId: String?,
+    val networkName: String?,
+    val memberRole: String?,
+    val currencyCode: String?,
+    val timezone: String?
+)
+
 class SecureSessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("livenet_secure_session", Context.MODE_PRIVATE)
     private val alias = "LIVE_NET_SESSION_KEY"
@@ -77,6 +87,45 @@ class SupabaseAuthRepository(context: Context) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun currentSession(): LiveNetSession? = sessions.read()
+
+    suspend fun loadAccess(session: LiveNetSession): LiveNetAccess = withContext(Dispatchers.IO) {
+        val profileJson = get(
+            "rest/v1/user_profiles?user_id=eq.${session.userId}&select=role,is_active",
+            session.accessToken
+        )
+        if (profileJson.length() == 0) throw IllegalStateException("ملف المستخدم غير متاح")
+        val profile = profileJson.getJSONObject(0)
+        val memberships = get(
+            "rest/v1/network_members?user_id=eq.${session.userId}&select=network_id,member_role,networks(name,currency_code,timezone)",
+            session.accessToken
+        )
+        val membership = if (memberships.length() > 0) memberships.getJSONObject(0) else null
+        val network = membership?.optJSONObject("networks")
+        LiveNetAccess(
+            profile.optString("role", "pending"),
+            profile.optBoolean("is_active", false),
+            membership?.optString("network_id"),
+            network?.optString("name"),
+            membership?.optString("member_role"),
+            network?.optString("currency_code"),
+            network?.optString("timezone")
+        )
+    }
+
+    private fun get(path: String, token: String): org.json.JSONArray {
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/" + path)
+            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Authorization", "Bearer " + token)
+            .get().build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("تعذر التحقق من صلاحيات الحساب (HTTP ${response.code})")
+            }
+            return org.json.JSONArray(raw)
+        }
+    }
 
     suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
         require(email.isNotBlank() && password.isNotBlank()) { "أدخل البريد الإلكتروني وكلمة المرور" }
