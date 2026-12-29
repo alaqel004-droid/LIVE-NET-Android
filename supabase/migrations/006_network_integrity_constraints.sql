@@ -65,6 +65,9 @@ alter table public.payment_receipts
   foreign key (network_id,store_id)
   references public.stores(network_id,id);
 
+create unique index if not exists financial_entries_network_id_uq
+on public.financial_entries(network_id,id);
+
 -- A payment's financial entry must belong to the same network. Currency is
 -- already validated in review_payment_receipt and enforced on financial_entries.
 -- Keep the existing single-column FK too, so receipt linkage remains explicit.
@@ -72,9 +75,6 @@ alter table public.payment_receipts
   add constraint payment_receipts_financial_entry_same_network_fk
   foreign key (network_id,financial_entry_id)
   references public.financial_entries(network_id,id);
-
-create unique index if not exists financial_entries_network_id_uq
-on public.financial_entries(network_id,id);
 
 -- A batch label is unique within a network, avoiding ambiguous stock batches.
 create unique index if not exists card_batches_network_label_uq
