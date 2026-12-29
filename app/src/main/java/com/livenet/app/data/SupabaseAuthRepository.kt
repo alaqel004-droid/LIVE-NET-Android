@@ -127,6 +127,45 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun createNetworkStore(
+        session: LiveNetSession,
+        networkId: String,
+        storeId: String,
+        name: String,
+        contactName: String,
+        phone: String
+    ) = callRpc("create_network_store", session, JSONObject()
+        .put("p_network_id", networkId).put("p_store_id", storeId)
+        .put("p_name", name).put("p_contact_name", contactName).put("p_phone", phone))
+
+    suspend fun archiveNetworkStore(
+        session: LiveNetSession,
+        networkId: String,
+        storeId: String
+    ) = callRpc("archive_network_store", session, JSONObject()
+        .put("p_network_id", networkId).put("p_store_id", storeId))
+
+    private suspend fun callRpc(name: String, session: LiveNetSession, args: JSONObject) =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/" + name)
+                .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                .addHeader("Authorization", "Bearer " + session.accessToken)
+                .addHeader("Content-Type", "application/json")
+                .post(args.toString().toRequestBody(jsonType)).build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val message = runCatching {
+                        val error = JSONObject(raw)
+                        error.optString("message").ifBlank { error.optString("details") }
+                    }.getOrNull().orEmpty()
+                    throw IllegalStateException(message.ifBlank { "فشلت عملية المزامنة (HTTP ${response.code})" })
+                }
+                if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            }
+        }
+
     suspend fun bootstrapFirstNetwork(
         session: LiveNetSession,
         networkName: String,
