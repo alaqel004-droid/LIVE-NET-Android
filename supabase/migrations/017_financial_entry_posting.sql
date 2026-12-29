@@ -29,7 +29,7 @@ begin
   if p_amount_minor is null or p_amount_minor <= 0 then
     raise exception 'INVALID_AMOUNT';
   end if;
-  if p_entry_type not in ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL') then
+  if p_entry_type is null or p_entry_type not in ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL') then
     raise exception 'INVALID_FINANCIAL_ENTRY_TYPE';
   end if;
   if p_client_entry_id is null then
