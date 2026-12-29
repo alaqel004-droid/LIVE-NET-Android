@@ -64,7 +64,8 @@ begin
     and reference_type = 'client_entry'
     and reference_id = p_client_entry_id;
   if found then
-    if v_existing.account_id <> p_account_id
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.account_id <> p_account_id
        or v_existing.entry_type <> p_entry_type
        or v_existing.amount_minor <> p_amount_minor
        or v_existing.description <> trim(p_description) then
@@ -93,7 +94,8 @@ begin
       and reference_type = 'client_entry'
       and reference_id = p_client_entry_id;
     if not found then raise exception 'CLIENT_ENTRY_RETRY_LOOKUP_FAILED'; end if;
-    if v_existing.account_id <> p_account_id
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.account_id <> p_account_id
        or v_existing.entry_type <> p_entry_type
        or v_existing.amount_minor <> p_amount_minor
        or v_existing.description <> trim(p_description) then
