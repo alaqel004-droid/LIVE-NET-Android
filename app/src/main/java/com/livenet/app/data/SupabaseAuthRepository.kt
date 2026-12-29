@@ -183,6 +183,20 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun submitStoreOrder(
+        session: LiveNetSession,
+        storeId: String,
+        clientRequestId: String,
+        description: String,
+        quantity: Int,
+        totalMinor: Long
+    ) = callRpc("submit_store_order_idempotent", session, JSONObject()
+        .put("p_store_id", storeId)
+        .put("p_client_request_id", clientRequestId)
+        .put("p_item_description", description)
+        .put("p_quantity", quantity)
+        .put("p_total_minor", totalMinor))
+
     suspend fun reviewStoreOrder(
         session: LiveNetSession,
         orderId: String,
