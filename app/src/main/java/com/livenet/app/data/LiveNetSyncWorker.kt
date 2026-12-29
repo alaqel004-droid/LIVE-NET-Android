@@ -51,11 +51,14 @@ class LiveNetSyncWorker(
                         )
                     }
                     else -> {
+                        // Keep unsupported entries for a later worker version, but do not
+                        // let one finance/application item block supported store/order sync.
                         database.recordSyncFailure(
                             change.id,
-                            "نوع العملية غير مدعوم حالياً: ${change.entityType}/${change.operation}"
+                            "بانتظار دعم هذا النوع من المزامنة: ${change.entityType}/${change.operation}"
                         )
-                        return Result.retry()
+                        activeChange = null
+                        continue
                     }
                 }
                 database.acknowledgeSync(change.id)
