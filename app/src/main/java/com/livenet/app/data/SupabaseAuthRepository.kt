@@ -32,7 +32,9 @@ data class LiveNetAccess(
     val networkName: String?,
     val memberRole: String?,
     val currencyCode: String?,
-    val timezone: String?
+    val timezone: String?,
+    val storeId: String? = null,
+    val storeName: String? = null
 )
 
 class SecureSessionStore(context: Context) {
@@ -112,15 +114,25 @@ class SupabaseAuthRepository(context: Context) {
             session.accessToken
         )
         val membership = if (memberships.length() > 0) memberships.getJSONObject(0) else null
+        val storeMemberships = if (membership == null && profile.optString("role") == "store_user") {
+            get(
+                "rest/v1/store_members?user_id=eq.${session.userId}&select=store_id,member_role,stores(network_id,name)",
+                session.accessToken
+            )
+        } else org.json.JSONArray()
+        val storeMembership = if (storeMemberships.length() > 0) storeMemberships.getJSONObject(0) else null
         val network = membership?.optJSONObject("networks")
+        val store = storeMembership?.optJSONObject("stores")
         LiveNetAccess(
             profile.optString("role", "pending"),
             profile.optBoolean("is_active", false),
-            membership?.optString("network_id"),
+            membership?.optString("network_id") ?: store?.optString("network_id"),
             network?.optString("name"),
-            membership?.optString("member_role"),
+            membership?.optString("member_role") ?: storeMembership?.optString("member_role"),
             network?.optString("currency_code"),
-            network?.optString("timezone")
+            network?.optString("timezone"),
+            storeMembership?.optString("store_id"),
+            store?.optString("name")
         )
     }
 
@@ -156,6 +168,32 @@ class SupabaseAuthRepository(context: Context) {
         storeId: String
     ) = callRpc("archive_network_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId))
+
+    suspend fun fetchStoreOrders(
+        session: LiveNetSession,
+        storeId: String
+    ): List<LiveNetOrder> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/orders?store_id=eq.$storeId&select=id,store_id,item_description,quantity,total_minor,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetOrder(
+                    id = row.getString("id"),
+                    storeId = row.getString("store_id"),
+                    storeName = row.optJSONObject("stores")?.optString("name").orEmpty().ifBlank { "بقالة" },
+                    description = row.optString("item_description"),
+                    quantity = row.optInt("quantity"),
+                    totalMinor = row.optLong("total_minor"),
+                    status = row.optString("status"),
+                    createdAt = row.optString("created_at"),
+                    rejectionReason = row.optString("rejection_reason")
+                ))
+            }
+        }
+    }
 
     suspend fun fetchNetworkOrders(
         session: LiveNetSession,
