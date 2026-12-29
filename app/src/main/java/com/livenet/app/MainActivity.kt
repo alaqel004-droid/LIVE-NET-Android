@@ -1286,6 +1286,7 @@ private fun FinancePage(
     var transferDestination by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
     var transferAmount by remember { mutableStateOf("") }
     var transferDescription by remember { mutableStateOf("تحويل بين الحسابات") }
+    var transferRequestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var transferSourceExpanded by remember { mutableStateOf(false) }
     var transferDestinationExpanded by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
@@ -1396,6 +1397,7 @@ private fun FinancePage(
                         transferDestination = accounts.firstOrNull { it.isActive && it.id != transferSource?.id }
                         transferAmount = ""
                         transferDescription = "تحويل بين الحسابات"
+                        transferRequestId = java.util.UUID.randomUUID().toString()
                         showTransfer = true
                         error = null
                     },
@@ -1669,7 +1671,7 @@ private fun FinancePage(
                 if (minor == null) { error = "أدخل مبلغاً صحيحاً وموجباً"; return@TextButton }
                 busy = true
                 scope.launch {
-                    runCatching { api.postFinancialTransfer(session, source.id, destination.id, minor, transferDescription) }
+                    runCatching { api.postFinancialTransfer(session, source.id, destination.id, minor, transferDescription, transferRequestId) }
                         .onSuccess { showTransfer = false; notice = "تم تسجيل التحويل بقيدين متوازنين."; refresh() }
                         .onFailure { error = it.message ?: "تعذر تسجيل التحويل" }
                     busy = false
