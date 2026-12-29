@@ -90,9 +90,14 @@ data class LiveNetNetwork(
 )
 
 data class LiveNetStoreApplication(
+    val id: String,
+    val applicantUserId: String,
     val status: String,
     val storeName: String,
-    val reviewNote: String
+    val contactName: String,
+    val phone: String,
+    val reviewNote: String,
+    val createdAt: String
 )
 
 data class LiveNetStore(
@@ -220,9 +225,43 @@ class SupabaseAuthRepository(context: Context) {
             session.accessToken
         )
         if (rows.length() == 0) null else rows.getJSONObject(0).let {
-            LiveNetStoreApplication(it.optString("status"), it.optString("store_name"), it.optString("review_note"))
+            LiveNetStoreApplication(
+                it.optString("id"), it.optString("applicant_user_id"), it.optString("status"),
+                it.optString("store_name"), it.optString("contact_name"), it.optString("phone"),
+                it.optString("review_note"), it.optString("created_at")
+            )
         }
     }
+
+    suspend fun fetchNetworkStoreApplications(
+        session: LiveNetSession,
+        networkId: String
+    ): List<LiveNetStoreApplication> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/store_applications?network_id=eq.$networkId&status=eq.PENDING&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.asc",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetStoreApplication(
+                    row.getString("id"), row.getString("applicant_user_id"), row.optString("status"),
+                    row.optString("store_name"), row.optString("contact_name"), row.optString("phone"),
+                    row.optString("review_note"), row.optString("created_at")
+                ))
+            }
+        }
+    }
+
+    suspend fun reviewStoreApplication(
+        session: LiveNetSession,
+        applicationId: String,
+        approved: Boolean,
+        reviewNote: String
+    ) = callRpc("review_store_application", session, JSONObject()
+        .put("p_application_id", applicationId)
+        .put("p_approve", approved)
+        .put("p_review_note", if (approved) JSONObject.NULL else reviewNote.trim()))
 
     suspend fun submitStoreApplication(
         session: LiveNetSession,
