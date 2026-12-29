@@ -796,6 +796,9 @@ private fun FinancePage(
     var accountKey by remember { mutableStateOf("") }
     var accountName by remember { mutableStateOf("") }
     var accountType by remember { mutableStateOf("cashbox") }
+    var accountOwner by remember { mutableStateOf<com.livenet.app.data.LiveNetNetworkMember?>(null) }
+    var members by remember { mutableStateOf<List<com.livenet.app.data.LiveNetNetworkMember>>(emptyList()) }
+    var ownerExpanded by remember { mutableStateOf(false) }
     var typeExpanded by remember { mutableStateOf(false) }
     var accountExpanded by remember { mutableStateOf(false) }
     var entryType by remember { mutableStateOf("INCOME") }
@@ -806,6 +809,7 @@ private fun FinancePage(
             runCatching {
                 val loadedAccounts = api.fetchFinancialAccounts(session, networkId)
                 val loadedEntries = api.fetchFinancialEntries(session, networkId)
+                members = api.fetchNetworkMembers(session, networkId)
                 accounts = loadedAccounts
                 entries = loadedEntries
                 if (selectedAccount == null) selectedAccount = loadedAccounts.firstOrNull()
@@ -856,7 +860,7 @@ private fun FinancePage(
             notice?.let { item { Text(it, color = Green, fontSize = 11.sp) } }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { accountKey = ""; accountName = ""; accountType = "cashbox"; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                    Button(onClick = { accountKey = ""; accountName = ""; accountType = "cashbox"; accountOwner = null; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                         Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إنشاء حساب")
                     }
                     OutlinedButton(onClick = { amountText = ""; description = ""; entryType = if (selectedAccount?.type == "personal") "PERSONAL_CONTRIBUTION" else "INCOME"; showEntry = true; error = null }, modifier = Modifier.weight(1f), enabled = accounts.any { it.isActive }) {
@@ -920,20 +924,31 @@ private fun FinancePage(
                         Text(when (accountType) { "cashbox" -> "صندوق نقدي"; "bank" -> "حساب بنكي"; "network_fund" -> "صندوق الصيانة والتطوير"; else -> "حساب شخصي" }, color = TextMain)
                     }
                     DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
-                        listOf("cashbox" to "صندوق نقدي", "bank" to "حساب بنكي", "network_fund" to "صندوق الصيانة والتطوير").forEach { option ->
-                            DropdownMenuItem(text = { Text(option.second) }, onClick = { accountType = option.first; typeExpanded = false })
+                        listOf("cashbox" to "صندوق نقدي", "bank" to "حساب بنكي", "network_fund" to "صندوق الصيانة والتطوير", "personal" to "حساب شخصي").forEach { option ->
+                            DropdownMenuItem(text = { Text(option.second) }, onClick = { accountType = option.first; typeExpanded = false; accountOwner = null })
                         }
                     }
                 }
-                Text("الحسابات الشخصية تُنشأ بعد ربط المستخدم المالك بها من إدارة المستخدمين.", color = TextSoft, fontSize = 10.sp)
+                if (accountType == "personal") {
+                    Box {
+                        OutlinedButton(onClick = { ownerExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(accountOwner?.fullName ?: "اختر المستخدم مالك الحساب", color = TextMain)
+                        }
+                        DropdownMenu(expanded = ownerExpanded, onDismissRequest = { ownerExpanded = false }) {
+                            members.forEach { member ->
+                                DropdownMenuItem(text = { Text(member.fullName + " • " + member.role) }, onClick = { accountOwner = member; ownerExpanded = false })
+                            }
+                        }
+                    }
+                }
                 error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && accountKey.isNotBlank() && accountName.isNotBlank(), onClick = {
+            TextButton(enabled = !busy && accountKey.isNotBlank() && accountName.isNotBlank() && (accountType != "personal" || accountOwner != null), onClick = {
                 busy = true
                 scope.launch {
-                    runCatching { api.createFinancialAccount(session, networkId, accountKey, accountName, accountType) }
+                    runCatching { api.createFinancialAccount(session, networkId, accountKey, accountName, accountType, accountOwner?.userId) }
                         .onSuccess { showAccount = false; notice = "تم إنشاء الحساب."; refresh() }
                         .onFailure { error = it.message ?: "تعذر إنشاء الحساب" }
                     busy = false
