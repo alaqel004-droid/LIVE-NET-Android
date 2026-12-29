@@ -1210,7 +1210,7 @@ private fun FinancePage(
                         }
                         Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (receipt.method == "BANK_TRANSFER" && receipt.note.isNotBlank()) Text(receipt.note, color = TextSoft, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (receipt.method == "BANK_TRANSFER" && receipt.transferReference.isNotBlank()) Text("مرجع التحويل: " + receipt.transferReference, color = TextSoft, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Button(onClick = {
                             reviewReceipt = receipt
@@ -1821,7 +1821,7 @@ private fun StorePortalPage(
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SurfaceDark).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(if (receipt.method == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 9.sp)
+                    Text(if (receipt.method == "CASH") "نقدي" else "تحويل بنكي" + if (receipt.transferReference.isNotBlank()) " • " + receipt.transferReference else "", color = TextSoft, fontSize = 9.sp)
                 }
                 Text(when (receipt.status) { "CONFIRMED" -> "مؤكد"; "REJECTED" -> "مرفوض"; else -> "بانتظار التأكيد" }, color = when (receipt.status) { "CONFIRMED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 9.sp)
             }
