@@ -85,9 +85,10 @@ private fun LiveNetApp() {
                 session == null -> AuthScreen(
                     onSignIn = { email, password ->
                         val newSession = auth.signIn(email, password)
-                        val newAccess = auth.loadAccess(newSession)
                         session = newSession
-                        access = newAccess
+                        runCatching { auth.loadAccess(newSession) }
+                            .onSuccess { access = it; accessError = null }
+                            .onFailure { accessError = it.message ?: "تعذر التحقق من الصلاحيات" }
                     }
                 )
                 accessError != null -> AccessStatusScreen(
@@ -95,10 +96,27 @@ private fun LiveNetApp() {
                     message = accessError!!,
                     onSignOut = { session = null; access = null; accessError = null; authScope.launch { auth.signOut() } }
                 )
-                access == null || !access!!.isActive || access!!.networkId == null ||
-                    access!!.profileRole == "pending" -> AccessStatusScreen(
-                    title = if (access?.isActive == false) "الحساب غير مفعّل" else "الحساب بانتظار اعتماد الإدارة",
-                    message = "تم تسجيل الدخول بنجاح، لكن لا توجد صلاحية تشغيلية مرتبطة بهذا الحساب حتى الآن. ستظهر وظائف النظام بعد اعتماد الحساب وربطه بالشبكة.",
+                access == null -> AccessStatusScreen(
+                    title = "تعذر تحميل الصلاحيات",
+                    message = "تعذر قراءة ملف المستخدم وعضويته من قاعدة البيانات.",
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
+                !access!!.isActive -> AccessStatusScreen(
+                    title = "الحساب غير مفعّل",
+                    message = "هذا الحساب غير مفعّل حالياً. يرجى التواصل مع إدارة الشبكة.",
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
+                access!!.profileRole == "pending" && access!!.networkId == null -> FirstNetworkSetupScreen(
+                    onCreate = { networkName, currency, timezone ->
+                        val activeSession = session ?: throw IllegalStateException("انتهت جلسة الدخول")
+                        auth.bootstrapFirstNetwork(activeSession, networkName, currency, timezone)
+                        access = auth.loadAccess(activeSession)
+                    },
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
+                access!!.networkId == null -> AccessStatusScreen(
+                    title = "لا توجد عضوية شبكة",
+                    message = "الحساب مسجل، لكنه غير مرتبط بشبكة LIVE NET. يلزم اعتماد الإدارة وربط الحساب بالشبكة.",
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
                 else -> Scaffold(
@@ -149,7 +167,58 @@ private fun AccessStatusScreen(title: String, message: String, onSignOut: () -> 
 }
 
 @Composable
-private fun AuthScreen(onSignIn: suspend (String, String) -> com.livenet.app.data.LiveNetSession) {
+private fun FirstNetworkSetupScreen(
+    onCreate: suspend (String, String, String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    var networkName by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf("") }
+    var timezone by remember { mutableStateOf("Asia/Riyadh") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        Modifier.fillMaxSize().background(Deep).padding(23.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Header()
+        Spacer(Modifier.height(22.dp))
+        Text("إعداد الشبكة لأول مرة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        Text("سيتم تعيين هذا الحساب مديراً أولاً للشبكة إذا لم تكن هناك شبكة مهيأة مسبقاً.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(18.dp))
+        OutlinedTextField(networkName, { networkName = it; error = null }, Modifier.fillMaxWidth(), label = { Text("اسم الشبكة") }, singleLine = true)
+        Spacer(Modifier.height(9.dp))
+        OutlinedTextField(currency, { currency = it.uppercase().take(3); error = null }, Modifier.fillMaxWidth(), label = { Text("رمز العملة (3 أحرف) مثل SAR") }, singleLine = true)
+        Spacer(Modifier.height(9.dp))
+        OutlinedTextField(timezone, { timezone = it; error = null }, Modifier.fillMaxWidth(), label = { Text("المنطقة الزمنية") }, singleLine = true)
+        error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    runCatching { onCreate(networkName, currency, timezone) }
+                        .onFailure { error = it.message ?: "تعذر إنشاء الشبكة" }
+                    busy = false
+                }
+            },
+            enabled = !busy && networkName.trim().length >= 2 && currency.matches(Regex("[A-Z]{3}")) && timezone.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(49.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Blue),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            else Text("إنشاء الشبكة وتعييني مديراً")
+        }
+        TextButton(onClick = onSignOut) { Text("تسجيل الخروج", color = TextSoft) }
+    }
+}
+
+@Composable
+private fun AuthScreen(onSignIn: suspend (String, String) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
