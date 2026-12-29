@@ -583,7 +583,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         else -> "المزيد"
     }
     if (page == "stores") {
-        StoreManagementPage(modifier, back, networkId)
+        StoreManagementPage(modifier, back, networkId, session)
         return
     }
     if (page == "orders") {
@@ -931,7 +931,7 @@ private fun StorePortalPage(
 }
 
 @Composable
-private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String) {
+private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String, session: com.livenet.app.data.LiveNetSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
     var stores by remember { mutableStateOf(database.listActiveStores()) }
@@ -941,6 +941,20 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
     var phone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount()) }
+    var cloudLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(networkId, session.userId) {
+        cloudLoading = true
+        runCatching { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext).fetchNetworkStores(session, networkId) }
+            .onSuccess { remote ->
+                remote.forEach { store ->
+                    database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
+                }
+                stores = database.listActiveStores()
+            }
+            .onFailure { error = it.message ?: "تعذر تحديث البقالات من الخادم" }
+        cloudLoading = false
+    }
 
     DisposableEffect(database) { onDispose { database.close() } }
 
@@ -963,6 +977,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     Column(Modifier.weight(1f)) {
                         Text("قائمة البقالات", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text("العدد النشط: ${stores.size}", color = TextSoft, fontSize = 10.sp)
+                        if (cloudLoading) Text("جارٍ تحديث البيانات السحابية...", color = Cyan, fontSize = 9.sp)
                     }
                     Button(onClick = { name = ""; contactName = ""; phone = ""; error = null; showAdd = true }, colors = ButtonDefaults.buttonColors(containerColor = Blue), shape = RoundedCornerShape(13.dp)) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(17.dp))
