@@ -108,6 +108,8 @@ data class LiveNetStore(
     val archived: Boolean
 )
 
+data class LiveNetNetworkMember(val userId: String, val fullName: String, val role: String)
+
 data class LiveNetFinancialAccount(
     val id: String, val key: String, val name: String, val type: String,
     val currencyCode: String, val balanceMinor: Long, val isActive: Boolean
@@ -282,6 +284,23 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_store_name", storeName.trim())
         .put("p_contact_name", contactName.trim())
         .put("p_phone", phone.trim()))
+
+    suspend fun fetchNetworkMembers(session: LiveNetSession, networkId: String): List<LiveNetNetworkMember> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/network_members?network_id=eq.$networkId&select=user_id,member_role,user_profiles(full_name)&order=created_at.asc",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetNetworkMember(
+                    row.getString("user_id"),
+                    row.optJSONObject("user_profiles")?.optString("full_name").orEmpty().ifBlank { "مستخدم" },
+                    row.optString("member_role")
+                ))
+            }
+        }
+    }
 
     suspend fun createFinancialAccount(
         session: LiveNetSession,
