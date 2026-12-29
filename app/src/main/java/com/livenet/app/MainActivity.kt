@@ -789,6 +789,13 @@ private fun FinancePage(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var showEntry by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
+    var transferSource by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
+    var transferDestination by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
+    var transferAmount by remember { mutableStateOf("") }
+    var transferDescription by remember { mutableStateOf("تحويل بين الحسابات") }
+    var transferSourceExpanded by remember { mutableStateOf(false) }
+    var transferDestinationExpanded by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
     var selectedAccount by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
     var amountText by remember { mutableStateOf("") }
@@ -883,6 +890,24 @@ private fun FinancePage(
                     }
                 }
             }
+            item {
+                OutlinedButton(
+                    onClick = {
+                        transferSource = accounts.firstOrNull { it.isActive }
+                        transferDestination = accounts.firstOrNull { it.isActive && it.id != transferSource?.id }
+                        transferAmount = ""
+                        transferDescription = "تحويل بين الحسابات"
+                        showTransfer = true
+                        error = null
+                    },
+                    enabled = accounts.count { it.isActive } >= 2,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.SwapHoriz, null)
+                    Spacer(Modifier.width(7.dp))
+                    Text("تحويل بين الحسابات")
+                }
+            }
             item { SectionTitle("الحسابات المالية", "كل حساب مستقل ويُحتسب رصيده من دفتر القيود") }
             if (accounts.isEmpty()) item { EmptyState("لا توجد حسابات مالية", "أنشئ الصندوق الرئيسي وحسابات الشبكة أولاً.") }
             else items(accounts.size) { index ->
@@ -930,6 +955,63 @@ private fun FinancePage(
             }
         }
     }
+
+    if (showTransfer) AlertDialog(
+        onDismissRequest = { if (!busy) showTransfer = false },
+        containerColor = SurfaceDark,
+        title = { Text("تحويل بين الحسابات", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Box {
+                    OutlinedButton(onClick = { transferSourceExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("من: ${transferSource?.name ?: "اختر الحساب"}", color = TextMain)
+                    }
+                    DropdownMenu(expanded = transferSourceExpanded, onDismissRequest = { transferSourceExpanded = false }) {
+                        accounts.filter { it.isActive }.forEach { account ->
+                            DropdownMenuItem(text = { Text(account.name) }, onClick = {
+                                transferSource = account
+                                if (transferDestination?.id == account.id) transferDestination = accounts.firstOrNull { it.isActive && it.id != account.id }
+                                transferSourceExpanded = false
+                            })
+                        }
+                    }
+                }
+                Box {
+                    OutlinedButton(onClick = { transferDestinationExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("إلى: ${transferDestination?.name ?: "اختر الحساب"}", color = TextMain)
+                    }
+                    DropdownMenu(expanded = transferDestinationExpanded, onDismissRequest = { transferDestinationExpanded = false }) {
+                        accounts.filter { it.isActive && it.id != transferSource?.id }.forEach { account ->
+                            DropdownMenuItem(text = { Text(account.name) }, onClick = { transferDestination = account; transferDestinationExpanded = false })
+                        }
+                    }
+                }
+                if (transferSource != null && transferDestination != null && transferSource?.currencyCode != transferDestination?.currencyCode) {
+                    Text("لا يمكن التحويل بين حسابين بعملتين مختلفتين.", color = Color(0xFFFFA3A3), fontSize = 10.sp)
+                }
+                OutlinedTextField(value = transferAmount, onValueChange = { transferAmount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
+                OutlinedTextField(value = transferDescription, onValueChange = { transferDescription = it }, label = { Text("البيان") }, singleLine = true)
+                Text("يُسجل التحويل بقيدين متقابلين داخل معاملة واحدة.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && transferSource != null && transferDestination != null && transferSource?.id != transferDestination?.id && transferSource?.currencyCode == transferDestination?.currencyCode && transferDescription.trim().length >= 2, onClick = {
+                val source = transferSource ?: return@TextButton
+                val destination = transferDestination ?: return@TextButton
+                val minor = parseMinor(transferAmount, source.currencyCode)
+                if (minor == null) { error = "أدخل مبلغاً صحيحاً وموجباً"; return@TextButton }
+                busy = true
+                scope.launch {
+                    runCatching { api.postFinancialTransfer(session, source.id, destination.id, minor, transferDescription) }
+                        .onSuccess { showTransfer = false; notice = "تم تسجيل التحويل بقيدين متوازنين."; refresh() }
+                        .onFailure { error = it.message ?: "تعذر تسجيل التحويل" }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ..." else "تنفيذ التحويل", color = Cyan) }
+        },
+        dismissButton = { TextButton(onClick = { showTransfer = false }) { Text("إلغاء", color = TextSoft) } }
+    )
 
     if (showMaintenance) AlertDialog(
         onDismissRequest = { if (!busy) showMaintenance = false },
