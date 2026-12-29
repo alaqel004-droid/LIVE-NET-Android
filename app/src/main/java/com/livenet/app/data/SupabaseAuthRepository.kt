@@ -112,6 +112,11 @@ data class LiveNetNetworkSettings(val maintenanceFundPercent: String)
 
 data class LiveNetNetworkMember(val userId: String, val fullName: String, val role: String)
 
+data class LiveNetPaymentReceipt(
+    val id: String, val receiptNumber: String, val amountMinor: Long,
+    val currencyCode: String, val method: String, val status: String,
+    val note: String, val createdAt: String
+)
 data class LiveNetCardProduct(
     val id: String, val name: String, val denominationMinor: Long,
     val currencyCode: String, val isActive: Boolean
@@ -382,6 +387,34 @@ class SupabaseAuthRepository(context: Context) {
             }
         }
     }
+
+    suspend fun fetchStorePaymentReceipts(session: LiveNetSession, storeId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/payment_receipts?store_id=eq.$storeId&select=id,receipt_number,amount_minor,currency_code,payment_method,status,note,created_at&order=created_at.desc", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetPaymentReceipt(row.getString("id"), row.optString("receipt_number"), row.optLong("amount_minor"),
+                    row.optString("currency_code"), row.optString("payment_method"), row.optString("status"),
+                    row.optString("note"), row.optString("created_at")))
+            }
+        }
+    }
+
+    suspend fun submitPaymentReceipt(
+        session: LiveNetSession,
+        storeId: String,
+        receiptNumber: String,
+        amountMinor: Long,
+        paymentMethod: String,
+        transferReference: String,
+        note: String
+    ) = callRpc("submit_payment_receipt", session, JSONObject()
+        .put("p_store_id", storeId)
+        .put("p_receipt_number", receiptNumber.trim())
+        .put("p_amount_minor", amountMinor)
+        .put("p_payment_method", paymentMethod)
+        .put("p_transfer_reference", transferReference.trim().ifBlank { JSONObject.NULL })
+        .put("p_note", note.trim()))
 
     suspend fun createCardProduct(session: LiveNetSession, networkId: String, name: String, denominationMinor: Long) =
         callRpc("create_card_product", session, JSONObject()
