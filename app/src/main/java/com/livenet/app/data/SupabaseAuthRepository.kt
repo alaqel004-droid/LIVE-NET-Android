@@ -354,12 +354,12 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchFinancialEntries(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetFinancialEntry> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/financial_entries?network_id=eq.$networkId&select=id,account_id,entry_type,amount_minor,description,created_at&order=created_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken)
+        val rows = get("rest/v1/financial_entries?network_id=eq.$networkId&select=id,account_id,entry_type,amount_minor,description,created_at,related_entry_id&order=created_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
                 add(LiveNetFinancialEntry(row.getString("id"), row.getString("account_id"), row.optString("entry_type"),
-                    row.optLong("amount_minor"), row.optString("description"), row.optString("created_at")))
+                    row.optLong("amount_minor"), row.optString("description"), row.optString("created_at"), if (row.isNull("related_entry_id")) null else row.optString("related_entry_id")))
             }
         }
     }
