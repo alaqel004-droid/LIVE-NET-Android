@@ -145,6 +145,16 @@ class SupabaseAuthRepository(context: Context) {
     ) = callRpc("archive_network_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId))
 
+    suspend fun reviewStoreOrder(
+        session: LiveNetSession,
+        orderId: String,
+        approved: Boolean,
+        rejectionReason: String
+    ) = callRpc("review_store_order", session, JSONObject()
+        .put("p_order_id", orderId)
+        .put("p_approve", approved)
+        .put("p_rejection_reason", if (approved) JSONObject.NULL else rejectionReason))
+
     private suspend fun callRpc(name: String, session: LiveNetSession, args: JSONObject) =
         withContext(Dispatchers.IO) {
             val request = Request.Builder()
