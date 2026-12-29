@@ -45,6 +45,10 @@ private val navItems = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(7, 23, 45)
+        window.navigationBarColor = android.graphics.Color.rgb(11, 32, 59)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = 0
         setContent { LiveNetApp() }
     }
 }
