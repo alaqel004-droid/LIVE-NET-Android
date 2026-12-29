@@ -138,6 +138,40 @@ class LiveNetLocalDatabase(context: Context) :
             if (it.moveToFirst()) it.getInt(0) else 0
         }
 
+    data class PendingChange(
+        val id: String, val entityType: String, val entityId: String,
+        val operation: String, val payload: String, val attempts: Int
+    )
+
+    fun readPendingChanges(limit: Int = 50): List<PendingChange> {
+        require(limit in 1..500)
+        val changes = mutableListOf<PendingChange>()
+        readableDatabase.rawQuery(
+            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox ORDER BY created_at, id LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                changes += PendingChange(
+                    cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                    cursor.getString(3), cursor.getString(4), cursor.getInt(5)
+                )
+            }
+        }
+        return changes
+    }
+
+    /** Remove only after the server confirms durable acceptance. */
+    fun acknowledgeSync(changeId: String) {
+        writableDatabase.delete("sync_outbox", "id=?", arrayOf(changeId))
+    }
+
+    fun recordSyncFailure(changeId: String, message: String) {
+        writableDatabase.execSQL(
+            "UPDATE sync_outbox SET attempts=attempts+1, last_error=? WHERE id=?",
+            arrayOf(message.take(500), changeId)
+        )
+    }
+
     private fun enqueue(db: SQLiteDatabase, entity: String, entityId: String, operation: String, payload: String, now: Long) {
         db.insertWithOnConflict("sync_outbox", null, ContentValues().apply {
             put("id", UUID.randomUUID().toString()); put("entity_type", entity)
