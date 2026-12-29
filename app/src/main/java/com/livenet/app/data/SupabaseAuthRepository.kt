@@ -179,21 +179,22 @@ class SupabaseAuthRepository(context: Context) {
         val membership = if (memberships.length() > 0) memberships.getJSONObject(0) else null
         val storeMemberships = if (membership == null && profile.optString("role") == "store_user") {
             get(
-                "rest/v1/store_members?user_id=eq.${session.userId}&select=store_id,member_role,stores(network_id,name)",
+                "rest/v1/store_members?user_id=eq.${session.userId}&select=store_id,member_role,stores(network_id,name,networks(name,currency_code,timezone))",
                 session.accessToken
             )
         } else org.json.JSONArray()
         val storeMembership = if (storeMemberships.length() > 0) storeMemberships.getJSONObject(0) else null
         val network = membership?.optJSONObject("networks")
         val store = storeMembership?.optJSONObject("stores")
+        val storeNetwork = store?.optJSONObject("networks")
         LiveNetAccess(
             profile.optString("role", "pending"),
             profile.optBoolean("is_active", false),
             membership?.optString("network_id") ?: store?.optString("network_id"),
-            network?.optString("name"),
+            network?.optString("name") ?: storeNetwork?.optString("name"),
             membership?.optString("member_role") ?: storeMembership?.optString("member_role"),
-            network?.optString("currency_code"),
-            network?.optString("timezone"),
+            network?.optString("currency_code") ?: storeNetwork?.optString("currency_code"),
+            network?.optString("timezone") ?: storeNetwork?.optString("timezone"),
             storeMembership?.optString("store_id"),
             store?.optString("name")
         )
