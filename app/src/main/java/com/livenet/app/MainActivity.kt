@@ -959,8 +959,22 @@ private fun UserManagementPage(
                         Text(roleLabel + if (user.isActive) " • نشط" else " • موقوف", color = if (user.isActive) Green else Color(0xFFFFA3A3), fontSize = 9.sp)
                     }
                     if (user.role != "admin" && user.isActive) {
-                        TextButton(onClick = { deactivateUser = user; deactivateReason = ""; error = null }) {
-                            Text("إيقاف", color = Color(0xFFFFA3A3), fontSize = 10.sp)
+                        Column(horizontalAlignment = Alignment.End) {
+                            TextButton(onClick = {
+                                val nextRole = if (user.role == "operator") "viewer" else "operator"
+                                busyId = user.userId
+                                scope.launch {
+                                    runCatching { api.updateNetworkUserRole(session, networkId, user.userId, nextRole) }
+                                        .onSuccess { notice = "تم تحديث دور المستخدم."; refresh() }
+                                        .onFailure { error = it.message ?: "تعذر تحديث الدور" }
+                                    busyId = null
+                                }
+                            }, enabled = busyId == null) {
+                                Text(if (user.role == "operator") "تحويل إلى مشاهد" else "تحويل إلى مشغّل", color = Cyan, fontSize = 9.sp)
+                            }
+                            TextButton(onClick = { deactivateUser = user; deactivateReason = ""; error = null }, enabled = busyId == null) {
+                                Text("إيقاف الحساب", color = Color(0xFFFFA3A3), fontSize = 9.sp)
+                            }
                         }
                     }
                 }
