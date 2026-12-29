@@ -267,6 +267,14 @@ class SupabaseAuthRepository(context: Context) {
         session
     }
 
+    suspend fun refreshSession(session: LiveNetSession): LiveNetSession = withContext(Dispatchers.IO) {
+        val result = post(
+            "auth/v1/token?grant_type=refresh_token",
+            JSONObject().put("refresh_token", session.refreshToken)
+        )
+        parseSession(result).also { sessions.save(it) }
+    }
+
     suspend fun restoreSession(): LiveNetSession? = withContext(Dispatchers.IO) {
         val old = sessions.read() ?: return@withContext null
         runCatching {
