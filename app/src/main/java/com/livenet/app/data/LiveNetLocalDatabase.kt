@@ -122,6 +122,19 @@ class LiveNetLocalDatabase(context: Context) :
         return changed == 1
     }
 
+    /** Cache the authenticated store identity locally without creating an admin store write. */
+    fun cacheStore(storeId: String, name: String, now: Long) {
+        require(storeId.isNotBlank() && name.isNotBlank())
+        writableDatabase.insertWithOnConflict("stores", null, ContentValues().apply {
+            put("id", storeId)
+            put("name", name)
+            put("contact_name", "")
+            put("phone", "")
+            put("created_at", now)
+            putNull("archived_at")
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
     fun createOrder(storeId: String, description: String, quantity: Int, totalMinor: Long, now: Long): String {
         require(description.isNotBlank() && quantity > 0 && totalMinor >= 0)
         val id = UUID.randomUUID().toString()
