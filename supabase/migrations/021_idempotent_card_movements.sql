@@ -167,6 +167,11 @@ begin
     'Store card sale',(select auth.uid())
   );
 
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_network_id,(select auth.uid()),'STORE_CARD_SALE_RECORDED','card_sale',v_result.id,
+          jsonb_build_object('store_id',p_store_id,'product_id',p_product_id,
+            'quantity',p_quantity,'total_minor',v_result.total_minor,'client_sale_id',p_client_sale_id));
+
   return v_result;
 end;
 $$;
