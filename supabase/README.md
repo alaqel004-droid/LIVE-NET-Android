@@ -39,6 +39,7 @@ This directory contains the schema and server-side workflows for the **new LIVE 
 | 022 | Secure network-user approval, role changes and deactivation |
 | 023 | Operator order workflows and read-only member access |
 | 024 | Idempotent internal financial transfers |
+| 025 | Secure aggregated financial dashboard summary |
 
 ## Financial behaviour
 
