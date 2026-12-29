@@ -13,9 +13,10 @@ class LiveNetSyncWorker(
     override suspend fun doWork(): Result {
         val networkId = inputData.getString(KEY_NETWORK_ID)?.takeIf { it.isNotBlank() }
             ?: return Result.failure()
-        val session = SecureSessionStore(applicationContext).read() ?: return Result.retry()
-        val database = LiveNetLocalDatabase(applicationContext)
+        val storedSession = SecureSessionStore(applicationContext).read() ?: return Result.retry()
         val api = SupabaseAuthRepository(applicationContext)
+        val session = runCatching { api.refreshSession(storedSession) }.getOrElse { return Result.retry() }
+        val database = LiveNetLocalDatabase(applicationContext)
         var activeChange: LiveNetLocalDatabase.PendingChange? = null
 
         return try {
