@@ -112,6 +112,20 @@ data class LiveNetNetworkSettings(val maintenanceFundPercent: String)
 
 data class LiveNetNetworkMember(val userId: String, val fullName: String, val role: String)
 
+data class LiveNetCardProduct(
+    val id: String, val name: String, val denominationMinor: Long,
+    val currencyCode: String, val isActive: Boolean
+)
+data class LiveNetCardBatch(
+    val id: String, val productId: String, val label: String,
+    val quantityReceived: Int, val quantityRemaining: Int,
+    val unitCostMinor: Long
+)
+data class LiveNetStoreCardStock(
+    val productId: String, val productName: String, val denominationMinor: Long,
+    val currencyCode: String, val quantityAvailable: Int
+)
+
 data class LiveNetFinancialAccount(
     val id: String, val key: String, val name: String, val type: String,
     val currencyCode: String, val balanceMinor: Long, val isActive: Boolean
@@ -334,6 +348,58 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_account_name", accountName.trim())
         .put("p_account_type", accountType)
         .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
+
+    suspend fun fetchNetworkCardProducts(session: LiveNetSession, networkId: String): List<LiveNetCardProduct> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination_minor,currency_code,is_active&order=created_at.asc", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetCardProduct(row.getString("id"), row.optString("name"), row.optLong("denomination_minor"),
+                    row.optString("currency_code"), row.optBoolean("is_active")))
+            }
+        }
+    }
+
+    suspend fun fetchNetworkCardBatches(session: LiveNetSession, networkId: String): List<LiveNetCardBatch> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/card_batches?network_id=eq.$networkId&select=id,product_id,batch_label,quantity_received,quantity_remaining,unit_cost_minor&order=received_at.desc", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetCardBatch(row.getString("id"), row.getString("product_id"), row.optString("batch_label"),
+                    row.optInt("quantity_received"), row.optInt("quantity_remaining"), row.optLong("unit_cost_minor")))
+            }
+        }
+    }
+
+    suspend fun fetchStoreCardStock(session: LiveNetSession, storeId: String): List<LiveNetStoreCardStock> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/store_card_inventory?store_id=eq.$storeId&select=product_id,quantity_available,card_products(name,denomination_minor,currency_code)", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val product = row.optJSONObject("card_products") ?: continue
+                add(LiveNetStoreCardStock(row.getString("product_id"), product.optString("name"),
+                    product.optLong("denomination_minor"), product.optString("currency_code"), row.optInt("quantity_available")))
+            }
+        }
+    }
+
+    suspend fun createCardProduct(session: LiveNetSession, networkId: String, name: String, denominationMinor: Long) =
+        callRpc("create_card_product", session, JSONObject()
+            .put("p_network_id", networkId).put("p_name", name.trim()).put("p_denomination_minor", denominationMinor))
+
+    suspend fun createCardBatch(session: LiveNetSession, networkId: String, productId: String, label: String, quantity: Int, unitCostMinor: Long) =
+        callRpc("create_card_batch", session, JSONObject()
+            .put("p_network_id", networkId).put("p_product_id", productId).put("p_batch_label", label.trim())
+            .put("p_quantity", quantity).put("p_unit_cost_minor", unitCostMinor))
+
+    suspend fun deliverCardsToStore(session: LiveNetSession, batchId: String, storeId: String, quantity: Int, note: String) =
+        callRpc("deliver_cards_to_store", session, JSONObject()
+            .put("p_batch_id", batchId).put("p_store_id", storeId).put("p_quantity", quantity).put("p_note", note.trim()))
+
+    suspend fun recordStoreCardSale(session: LiveNetSession, storeId: String, productId: String, quantity: Int, unitPriceMinor: Long) =
+        callRpc("record_store_card_sale", session, JSONObject()
+            .put("p_store_id", storeId).put("p_product_id", productId)
+            .put("p_quantity", quantity).put("p_unit_price_minor", unitPriceMinor))
 
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
