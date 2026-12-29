@@ -1,0 +1,154 @@
+package com.livenet.app.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * Offline-first local store. Financial entries are append-only; corrections
+ * are recorded as reversal entries. Pending cloud writes remain in sync_outbox.
+ */
+class LiveNetLocalDatabase(context: Context) :
+    SQLiteOpenHelper(context, "livenet_local.db", null, 1) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE stores (
+            id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL,
+            contact_name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL, archived_at INTEGER)""")
+        db.execSQL("""CREATE TABLE orders (
+            id TEXT PRIMARY KEY NOT NULL, store_id TEXT NOT NULL,
+            item_description TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0),
+            total_minor INTEGER NOT NULL CHECK(total_minor >= 0),
+            status TEXT NOT NULL CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+            created_at INTEGER NOT NULL, reviewed_at INTEGER, reviewed_by TEXT,
+            rejection_reason TEXT, FOREIGN KEY(store_id) REFERENCES stores(id))""")
+        db.execSQL("""CREATE TABLE financial_entries (
+            id TEXT PRIMARY KEY NOT NULL, account_key TEXT NOT NULL,
+            entry_type TEXT NOT NULL CHECK(entry_type IN
+              ('INCOME','EXPENSE','TRANSFER','REVERSAL','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL')),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+            currency_code TEXT NOT NULL, description TEXT NOT NULL,
+            related_entry_id TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+            FOREIGN KEY(related_entry_id) REFERENCES financial_entries(id))""")
+        db.execSQL("""CREATE TABLE sync_outbox (
+            id TEXT PRIMARY KEY NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+            operation TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+            UNIQUE(entity_type, entity_id, operation))""")
+        db.execSQL("CREATE INDEX idx_orders_status_created ON orders(status, created_at)")
+        db.execSQL("CREATE INDEX idx_financial_account_created ON financial_entries(account_key, created_at)")
+        db.execSQL("CREATE INDEX idx_outbox_created ON sync_outbox(created_at)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Additive migrations only. Never drop user data.
+    }
+
+    fun createStore(name: String, contactName: String = "", phone: String = "", now: Long): String {
+        require(name.isNotBlank()) { "اسم البقالة مطلوب" }
+        val id = UUID.randomUUID().toString()
+        val payload = JSONObject().put("id", id).put("name", name.trim())
+            .put("contact_name", contactName.trim()).put("phone", phone.trim()).toString()
+        inTransaction { db ->
+            db.insertOrThrow("stores", null, ContentValues().apply {
+                put("id", id); put("name", name.trim()); put("contact_name", contactName.trim())
+                put("phone", phone.trim()); put("created_at", now)
+            })
+            enqueue(db, "store", id, "UPSERT", payload, now)
+        }
+        return id
+    }
+
+    fun createOrder(storeId: String, description: String, quantity: Int, totalMinor: Long, now: Long): String {
+        require(description.isNotBlank() && quantity > 0 && totalMinor >= 0)
+        val id = UUID.randomUUID().toString()
+        val payload = JSONObject().put("id", id).put("store_id", storeId)
+            .put("description", description.trim()).put("quantity", quantity)
+            .put("total_minor", totalMinor).put("status", "PENDING").put("created_at", now).toString()
+        inTransaction { db ->
+            db.insertOrThrow("orders", null, ContentValues().apply {
+                put("id", id); put("store_id", storeId); put("item_description", description.trim())
+                put("quantity", quantity); put("total_minor", totalMinor)
+                put("status", "PENDING"); put("created_at", now)
+            })
+            enqueue(db, "order", id, "UPSERT", payload, now)
+        }
+        return id
+    }
+
+    /** Approval or rejection is an explicit administrator action. */
+    fun reviewOrder(orderId: String, approved: Boolean, reviewerId: String, reason: String = "", now: Long): Boolean {
+        require(reviewerId.isNotBlank())
+        if (!approved) require(reason.isNotBlank()) { "سبب الرفض مطلوب" }
+        val status = if (approved) "APPROVED" else "REJECTED"
+        var changed = 0
+        inTransaction { db ->
+            changed = db.update("orders", ContentValues().apply {
+                put("status", status); put("reviewed_at", now); put("reviewed_by", reviewerId)
+                put("rejection_reason", if (approved) "" else reason.trim())
+            }, "id=? AND status='PENDING'", arrayOf(orderId))
+            if (changed == 1) {
+                val payload = JSONObject().put("id", orderId).put("status", status)
+                    .put("reviewed_by", reviewerId).put("reviewed_at", now)
+                    .put("rejection_reason", if (approved) "" else reason.trim()).toString()
+                enqueue(db, "order", orderId, "REVIEW", payload, now)
+            }
+        }
+        return changed == 1
+    }
+
+    /** Amounts are stored in minor units; currency is never assumed by the app. */
+    fun addFinancialEntry(
+        accountKey: String, type: String, amountMinor: Long, currencyCode: String,
+        description: String, createdBy: String, now: Long, relatedEntryId: String? = null
+    ): String {
+        require(accountKey.isNotBlank() && createdBy.isNotBlank() && amountMinor > 0)
+        require(currencyCode.length in 3..8)
+        require(type in setOf("INCOME", "EXPENSE", "TRANSFER", "PERSONAL_CONTRIBUTION", "PERSONAL_WITHDRAWAL", "REVERSAL"))
+        if (type == "REVERSAL") require(!relatedEntryId.isNullOrBlank())
+        val id = UUID.randomUUID().toString()
+        val payload = JSONObject().put("id", id).put("account_key", accountKey)
+            .put("entry_type", type).put("amount_minor", amountMinor)
+            .put("currency_code", currencyCode).put("description", description)
+            .put("created_by", createdBy).put("created_at", now)
+            .put("related_entry_id", relatedEntryId).toString()
+        inTransaction { db ->
+            db.insertOrThrow("financial_entries", null, ContentValues().apply {
+                put("id", id); put("account_key", accountKey); put("entry_type", type)
+                put("amount_minor", amountMinor); put("currency_code", currencyCode)
+                put("description", description); put("related_entry_id", relatedEntryId)
+                put("created_by", createdBy); put("created_at", now)
+            })
+            enqueue(db, "financial_entry", id, "INSERT", payload, now)
+        }
+        return id
+    }
+
+    fun pendingSyncCount(): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM sync_outbox", null).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
+
+    private fun enqueue(db: SQLiteDatabase, entity: String, entityId: String, operation: String, payload: String, now: Long) {
+        db.insertWithOnConflict("sync_outbox", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString()); put("entity_type", entity)
+            put("entity_id", entityId); put("operation", operation)
+            put("payload", payload); put("created_at", now)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private inline fun inTransaction(block: (SQLiteDatabase) -> Unit) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try { block(db); db.setTransactionSuccessful() } finally { db.endTransaction() }
+    }
+}
