@@ -40,6 +40,7 @@ as $$
 declare
   v_percent numeric(5,2);
   v_profit numeric;
+  v_timezone text;
   v_amount bigint;
   v_source public.financial_accounts;
   v_destination public.financial_accounts;
@@ -62,6 +63,11 @@ begin
   where network_id = p_network_id
   for update;
   if not found then raise exception 'NETWORK_SETTINGS_NOT_FOUND'; end if;
+
+  select timezone into v_timezone
+  from public.networks
+  where id = p_network_id and is_active;
+  if not found then raise exception 'NETWORK_NOT_ACTIVE'; end if;
 
   if exists (
     select 1 from public.maintenance_fund_allocations
@@ -98,8 +104,8 @@ begin
   into v_profit
   from public.financial_entries e
   where e.network_id = p_network_id
-    and e.created_at >= p_period_start::timestamptz
-    and e.created_at < (p_period_end + 1)::timestamptz
+    and e.created_at >= (p_period_start::timestamp at time zone v_timezone)
+    and e.created_at < ((p_period_end + 1)::timestamp at time zone v_timezone)
     and e.account_id in (
       select a.id from public.financial_accounts a
       where a.network_id = p_network_id and a.account_type in ('cashbox','bank','network_fund')
@@ -123,7 +129,7 @@ begin
     network_id,period_start,period_end,profit_minor,allocation_percent,amount_minor,
     source_account_id,destination_account_id,transfer_out_entry_id,transfer_in_entry_id,created_by
   ) values (
-    p_network_id,p_period_start,p_period_end,greatest(0,v_profit)::bigint,v_percent,v_amount,
+    p_network_id,p_period_start,p_period_end,v_profit::bigint,v_percent,v_amount,
     v_source.id,v_destination.id,v_out_id,v_in_id,(select auth.uid())
   ) returning * into v_result;
 
@@ -131,7 +137,7 @@ begin
   values (
     p_network_id,(select auth.uid()),'MAINTENANCE_FUND_ALLOCATED','maintenance_fund_allocation',v_result.id,
     jsonb_build_object('period_start',p_period_start,'period_end',p_period_end,
-      'profit_minor',greatest(0,v_profit),'allocation_percent',v_percent,'amount_minor',v_amount)
+      'profit_minor',v_profit,'allocation_percent',v_percent,'amount_minor',v_amount)
   );
 
   return v_result;
