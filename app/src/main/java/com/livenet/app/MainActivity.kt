@@ -308,6 +308,10 @@ private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit)
         StoreManagementPage(modifier, back)
         return
     }
+    if (page == "orders") {
+        OrderManagementPage(modifier, back)
+        return
+    }
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back(if (page in listOf("cards", "orders")) "stores" else if (page in listOf("devices", "reports", "settings")) "more" else "home") }) {
@@ -388,6 +392,54 @@ private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit)
     }
 }
 
+@Composable
+private fun OrderManagementPage(modifier: Modifier, back: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
+    var filter by remember { mutableStateOf("ALL") }
+    var orders by remember { mutableStateOf(database.listOrders()) }
+    DisposableEffect(database) { onDispose { database.close() } }
+    val visible = when (filter) {
+        "PENDING" -> orders.filter { it.status == "PENDING" }
+        "APPROVED" -> orders.filter { it.status == "APPROVED" }
+        "REJECTED" -> orders.filter { it.status == "REJECTED" }
+        else -> orders
+    }
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Column { Text("طلبات البقالات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold); Text("متابعة الطلبات وحالاتها", color = TextSoft, fontSize = 10.sp) }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { orders = database.listOrders() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("ALL" to "الكل", "PENDING" to "بانتظار المراجعة", "APPROVED" to "معتمدة", "REJECTED" to "مرفوضة").forEach { (key, label) ->
+                FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(label, fontSize = 9.sp) })
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallMetric("قيد المراجعة", orders.count { it.status == "PENDING" }.toString(), Icons.Default.PendingActions, Gold, Modifier.weight(1f))
+                SmallMetric("معتمدة", orders.count { it.status == "APPROVED" }.toString(), Icons.Default.TaskAlt, Green, Modifier.weight(1f))
+            } }
+            if (visible.isEmpty()) item { EmptyState("لا توجد طلبات في هذا التصنيف", "ستظهر الطلبات المسجلة هنا بعد وصولها إلى قاعدة البيانات.") }
+            else items(visible.size) { index ->
+                val order = visible[index]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(SurfaceDark).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(order.storeName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        val (label, tint) = when (order.status) { "APPROVED" -> "معتمد" to Green; "REJECTED" -> "مرفوض" to Color(0xFFFF9999); else -> "بانتظار المراجعة" to Gold }
+                        Surface(color = tint.copy(alpha = .13f), shape = RoundedCornerShape(9.dp)) { Text(label, color = tint, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) }
+                    }
+                    Text(order.description, color = TextMain, fontSize = 12.sp)
+                    Text("الكمية: ${order.quantity}  •  رقم الطلب: ${order.id.take(8)}", color = TextSoft, fontSize = 10.sp)
+                    if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 10.sp)
+                }
+            }
+            item { Text("اعتماد الطلب أو رفضه يتطلب حساب إدارة موثقاً وصلاحية خادمية. لذلك لا تظهر أزرار اعتماد محلية قبل إكمال تسجيل الدخول والصلاحيات.", color = Gold, fontSize = 10.sp) }
+        }
+    }
+}
 @Composable
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
