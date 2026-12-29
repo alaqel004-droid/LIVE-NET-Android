@@ -81,6 +81,18 @@ class SecureSessionStore(context: Context) {
     }
 }
 
+data class LiveNetOrder(
+    val id: String,
+    val storeId: String,
+    val storeName: String,
+    val description: String,
+    val quantity: Int,
+    val totalMinor: Long,
+    val status: String,
+    val createdAt: String,
+    val rejectionReason: String
+)
+
 class SupabaseAuthRepository(context: Context) {
     private val sessions = SecureSessionStore(context.applicationContext)
     private val client = OkHttpClient()
@@ -144,6 +156,32 @@ class SupabaseAuthRepository(context: Context) {
         storeId: String
     ) = callRpc("archive_network_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId))
+
+    suspend fun fetchNetworkOrders(
+        session: LiveNetSession,
+        networkId: String
+    ): List<LiveNetOrder> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/orders?network_id=eq.$networkId&select=id,store_id,item_description,quantity,total_minor,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetOrder(
+                    id = row.getString("id"),
+                    storeId = row.getString("store_id"),
+                    storeName = row.optJSONObject("stores")?.optString("name").orEmpty().ifBlank { "بقالة" },
+                    description = row.optString("item_description"),
+                    quantity = row.optInt("quantity"),
+                    totalMinor = row.optLong("total_minor"),
+                    status = row.optString("status"),
+                    createdAt = row.optString("created_at"),
+                    rejectionReason = row.optString("rejection_reason")
+                ))
+            }
+        }
+    }
 
     suspend fun reviewStoreOrder(
         session: LiveNetSession,
