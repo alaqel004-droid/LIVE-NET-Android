@@ -80,7 +80,27 @@ begin
     v_account.network_id, v_account.id, p_entry_type, p_amount_minor,
     v_account.currency_code, trim(p_description), 'client_entry',
     p_client_entry_id, (select auth.uid())
-  ) returning * into v_result;
+  )
+  on conflict (network_id, reference_id)
+    where reference_type = 'client_entry' and reference_id is not null
+  do nothing
+  returning * into v_result;
+
+  if not found then
+    select * into v_existing
+    from public.financial_entries
+    where network_id = v_account.network_id
+      and reference_type = 'client_entry'
+      and reference_id = p_client_entry_id;
+    if not found then raise exception 'CLIENT_ENTRY_RETRY_LOOKUP_FAILED'; end if;
+    if v_existing.account_id <> p_account_id
+       or v_existing.entry_type <> p_entry_type
+       or v_existing.amount_minor <> p_amount_minor
+       or v_existing.description <> trim(p_description) then
+      raise exception 'CLIENT_ENTRY_ID_REUSED_WITH_DIFFERENT_DATA';
+    end if;
+    return v_existing;
+  end if;
 
   insert into public.audit_log(
     network_id, actor_user_id, action, entity_type, entity_id, details
