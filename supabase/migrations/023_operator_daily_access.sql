@@ -60,6 +60,7 @@ begin
   select * into v_order from public.orders where id = p_order_id for update;
   if not found then raise exception 'ORDER_NOT_FOUND'; end if;
   if not public.is_network_operator(v_order.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_approve is null then raise exception 'APPROVAL_DECISION_REQUIRED'; end if;
   if v_order.status <> 'PENDING' then raise exception 'ORDER_ALREADY_REVIEWED'; end if;
   if not p_approve and coalesce(length(trim(p_rejection_reason)),0) = 0 then
     raise exception 'REJECTION_REASON_REQUIRED';
