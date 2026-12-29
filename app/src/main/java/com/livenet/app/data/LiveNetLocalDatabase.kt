@@ -89,6 +89,24 @@ class LiveNetLocalDatabase(context: Context) :
 
     data class StoreSummary(val id: String, val name: String, val contactName: String, val phone: String, val createdAt: Long)
 
+    /** Merge a cloud store into the local cache without replacing rows referenced by orders. */
+    fun upsertStoreFromServer(storeId: String, name: String, contactName: String, phone: String, archived: Boolean, now: Long) {
+        val values = ContentValues().apply {
+            put("name", name)
+            put("contact_name", contactName)
+            put("phone", phone)
+            if (archived) put("archived_at", now) else putNull("archived_at")
+        }
+        inTransaction { db ->
+            val changed = db.update("stores", values, "id=?", arrayOf(storeId))
+            if (changed == 0) {
+                values.put("id", storeId)
+                values.put("created_at", now)
+                db.insertOrThrow("stores", null, values)
+            }
+        }
+    }
+
     /** Active stores are read from the same durable database used by the sync outbox. */
     fun listActiveStores(): List<StoreSummary> {
         val result = mutableListOf<StoreSummary>()
