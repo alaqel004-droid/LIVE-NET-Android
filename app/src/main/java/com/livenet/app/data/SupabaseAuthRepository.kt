@@ -83,6 +83,14 @@ class SecureSessionStore(context: Context) {
     }
 }
 
+data class LiveNetStore(
+    val id: String,
+    val name: String,
+    val contactName: String,
+    val phone: String,
+    val archived: Boolean
+)
+
 data class LiveNetOrder(
     val id: String,
     val storeId: String,
@@ -168,6 +176,28 @@ class SupabaseAuthRepository(context: Context) {
         storeId: String
     ) = callRpc("archive_network_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId))
+
+    suspend fun fetchNetworkStores(
+        session: LiveNetSession,
+        networkId: String
+    ): List<LiveNetStore> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/stores?network_id=eq.$networkId&select=id,name,contact_name,phone,archived_at&order=name.asc",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetStore(
+                    id = row.getString("id"),
+                    name = row.optString("name"),
+                    contactName = row.optString("contact_name"),
+                    phone = row.optString("phone"),
+                    archived = !row.isNull("archived_at")
+                ))
+            }
+        }
+    }
 
     suspend fun fetchStoreOrders(
         session: LiveNetSession,
