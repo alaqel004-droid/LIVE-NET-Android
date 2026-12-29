@@ -27,7 +27,7 @@ using (public.is_network_operator(network_id) or public.is_store_member(id));
 
 drop policy if exists orders_read_authorized on public.orders;
 create policy orders_read_authorized on public.orders for select to authenticated
-using (public.is_network_operator(network_id) or public.is_store_member(store_id));
+using (public.is_network_member(network_id) or public.is_store_member(store_id));
 
 drop policy if exists card_batches_admin_read on public.card_batches;
 create policy card_batches_admin_read on public.card_batches for select to authenticated
