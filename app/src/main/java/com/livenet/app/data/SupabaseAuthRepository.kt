@@ -357,13 +357,20 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_amount_minor", amountMinor)
             .put("p_description", description.trim()))
 
-    suspend fun fetchPendingNetworkUsers(session: LiveNetSession): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
+    suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/user_profiles?role=eq.pending&is_active=eq.true&select=user_id,full_name,phone,role,is_active,created_at&order=created_at.asc", session.accessToken)
+        val applicationRows = get("rest/v1/store_applications?network_id=eq.$networkId&status=eq.PENDING&select=applicant_user_id", session.accessToken)
+        val storeApplicants = buildSet {
+            for (i in 0 until applicationRows.length()) add(applicationRows.getJSONObject(i).optString("applicant_user_id"))
+        }
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                add(LiveNetNetworkUser(row.getString("user_id"), row.optString("full_name"),
-                    row.optString("phone"), row.optString("role"), row.optBoolean("is_active"), row.optString("created_at")))
+                val userId = row.getString("user_id")
+                if (userId !in storeApplicants) {
+                    add(LiveNetNetworkUser(userId, row.optString("full_name"),
+                        row.optString("phone"), row.optString("role"), row.optBoolean("is_active"), row.optString("created_at")))
+                }
             }
         }
     }
