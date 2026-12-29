@@ -364,6 +364,26 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun postFinancialTransfer(
+        session: LiveNetSession,
+        sourceAccountId: String,
+        destinationAccountId: String,
+        amountMinor: Long,
+        description: String
+    ) = callRpc("post_financial_transfer", session, JSONObject()
+        .put("p_source_account_id", sourceAccountId)
+        .put("p_destination_account_id", destinationAccountId)
+        .put("p_amount_minor", amountMinor)
+        .put("p_description", description.trim()))
+
+    suspend fun reverseFinancialEntry(session: LiveNetSession, entryId: String, reason: String) =
+        callRpc("reverse_financial_entry", session, JSONObject()
+            .put("p_entry_id", entryId).put("p_reason", reason.trim()))
+
+    suspend fun reverseFinancialTransfer(session: LiveNetSession, entryId: String, reason: String) =
+        callRpc("reverse_financial_transfer", session, JSONObject()
+            .put("p_transfer_entry_id", entryId).put("p_reason", reason.trim()))
+
     suspend fun postFinancialEntry(session: LiveNetSession, accountId: String, entryType: String, amountMinor: Long, description: String, clientEntryId: String) =
         callRpc("post_financial_entry", session, JSONObject()
             .put("p_account_id", accountId).put("p_entry_type", entryType)
