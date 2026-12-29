@@ -146,6 +146,12 @@ private fun LiveNetApp() {
                     auth = auth,
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
+                access!!.memberRole == "operator" && session != null -> OperatorPortalPage(
+                    modifier = Modifier.fillMaxSize(),
+                    session = session!!,
+                    networkId = access!!.networkId!!,
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
                 access!!.memberRole != "admin" -> AccessStatusScreen(
                     title = "صلاحيات الحساب",
                     message = "تم التحقق من عضويتك في الشبكة. لا تتوفر لهذا الدور صلاحيات إدارة الشبكة.",
@@ -176,6 +182,25 @@ private fun LiveNetApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OperatorPortalPage(
+    modifier: Modifier,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String,
+    onSignOut: () -> Unit
+) {
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("LIVE NET • بوابة التشغيل", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("إدارة الطلبات اليومية", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            IconButton(onClick = onSignOut) { Icon(Icons.Default.Logout, "تسجيل الخروج", tint = TextSoft) }
+        }
+        OrderManagementPage(Modifier.weight(1f).fillMaxWidth(), {}, session, networkId)
     }
 }
 
