@@ -172,7 +172,7 @@ private fun LiveNetApp() {
                     }
                 ) { padding ->
                     if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
-                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR") { page = it }
+                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh") { page = it }
                 }
             }
         }
@@ -670,7 +670,7 @@ private fun SyncPanel() {
 }
 
 @Composable
-private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, back: (String) -> Unit) {
+private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, timezone: String, back: (String) -> Unit) {
     val title = when (page) {
         "stores" -> "إدارة البقالات"
         "cards" -> "مبيعات الكروت"
@@ -690,7 +690,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         return
     }
     if (page == "finance") {
-        FinancePage(modifier, back, session, networkId)
+        FinancePage(modifier, back, session, networkId, timezone)
         return
     }
     if (page == "cards") {
@@ -1018,7 +1018,8 @@ private fun FinancePage(
     modifier: Modifier,
     back: (String) -> Unit,
     session: com.livenet.app.data.LiveNetSession,
-    networkId: String
+    networkId: String,
+    timezone: String
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
@@ -1029,12 +1030,12 @@ private fun FinancePage(
     var allocations by remember { mutableStateOf<List<com.livenet.app.data.LiveNetMaintenanceAllocation>>(emptyList()) }
     var showAllocation by remember { mutableStateOf(false) }
     var periodStart by remember {
-        val cal = java.util.Calendar.getInstance()
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone))
         cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
         mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time))
     }
     var periodEnd by remember {
-        val cal = java.util.Calendar.getInstance()
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone))
         cal.set(java.util.Calendar.DAY_OF_MONTH, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
         mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time))
     }
