@@ -3,6 +3,7 @@ package com.livenet.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -151,12 +153,12 @@ private fun BrandHeader() {
                 .background(Brush.linearGradient(listOf(Cyan, Blue))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Wifi, null, tint = Color.White, modifier = Modifier.size(34.dp))
+            Image(painter = painterResource(com.livenet.app.R.drawable.ic_livenet_logo), contentDescription = "LIVE NET Wi-Fi 5G", modifier = Modifier.fillMaxSize().padding(3.dp))
         }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("LIVE NET", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
-            Text("تقنيات ذكية .. لشبكة أقوى", color = Color(0xFFB9D5ED), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text("LIVE NET", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+            Text("تقنيات ذكية .. لشبكة أقوى", color = Color(0xFFB9D5ED), fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("5G", color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
