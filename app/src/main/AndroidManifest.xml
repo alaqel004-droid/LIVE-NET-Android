@@ -4,7 +4,7 @@
     <application
         android:allowBackup="false"
         android:label="LIVE NET"
-        android:icon="@drawable/ic_livenet_logo"
+        android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
