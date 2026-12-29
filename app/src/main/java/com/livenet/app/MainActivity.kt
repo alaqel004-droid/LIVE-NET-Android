@@ -183,7 +183,7 @@ private fun LiveNetApp() {
                         }
                     }
                 ) { padding ->
-                    if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
+                    if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding), session!!, access!!.networkId!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh") { page = it }
                     else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh") { page = it }
                 }
             }
@@ -547,7 +547,42 @@ private fun scheduleImmediateSync(context: android.content.Context, networkId: S
 }
 
 @Composable
-private fun Dashboard(modifier: Modifier, go: (String) -> Unit) {
+private fun Dashboard(
+    modifier: Modifier,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String,
+    currencyCode: String,
+    timezone: String,
+    go: (String) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    var summary by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialSummary?>(null) }
+    var summaryError by remember { mutableStateOf<String?>(null) }
+    var summaryLoading by remember { mutableStateOf(true) }
+    LaunchedEffect(networkId, session.userId) {
+        summaryLoading = true
+        runCatching {
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone))
+            val end = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = cal.timeZone }.format(cal.time)
+            cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+            val start = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = cal.timeZone }.format(cal.time)
+            api.fetchFinancialSummary(session, networkId, start, end)
+        }.onSuccess { summary = it; summaryError = null }
+            .onFailure { summaryError = it.message ?: "تعذر تحميل الملخص المالي" }
+        summaryLoading = false
+    }
+    fun money(value: Long): String {
+        val digits = when (currencyCode.uppercase()) {
+            "JPY", "KRW", "CLP", "VND", "ISK", "UGX", "XAF", "XOF" -> 0
+            "KWD", "BHD", "OMR", "JOD", "TND", "LYD", "IQD" -> 3
+            else -> 2
+        }
+        return java.math.BigDecimal.valueOf(value).movePointLeft(digits).setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString() + " " + currencyCode
+    }
+    val income = summary?.incomeMinor ?: 0L
+    val expense = summary?.expenseMinor ?: 0L
+    val maxMovement = maxOf(income, expense, 1L)
     LazyColumn(
         modifier = modifier.background(Brush.verticalGradient(listOf(Deep, Color(0xFF0A1E38), Deep))),
         contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 24.dp),
@@ -566,15 +601,16 @@ private fun Dashboard(modifier: Modifier, go: (String) -> Unit) {
                 }
             }
         }
-        item { FinanceHero(go) }
-        item { SectionTitle("مؤشرات الأداء", "ملخص مالي مباشر") }
+        item { FinanceHero(go, summary?.let { money(it.totalBalanceMinor) } ?: if (summaryLoading) "جارٍ التحميل…" else "—", summary?.let { money(it.incomeMinor) } ?: "—", summary?.let { money(it.expenseMinor) } ?: "—", summary?.let { money(it.netProfitMinor) } ?: "—") }
+        summaryError?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
+        item { SectionTitle("مؤشرات الأداء", "ملخص الفترة الحالية حتى اليوم") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallMetric("الإيرادات", "—", Icons.Default.TrendingUp, Green, Modifier.weight(1f))
-                SmallMetric("المصروفات", "—", Icons.Default.TrendingDown, Gold, Modifier.weight(1f))
+                SmallMetric("الإيرادات", summary?.let { money(it.incomeMinor) } ?: "—", Icons.Default.TrendingUp, Green, Modifier.weight(1f))
+                SmallMetric("المصروفات", summary?.let { money(it.expenseMinor) } ?: "—", Icons.Default.TrendingDown, Gold, Modifier.weight(1f))
             }
         }
-        item { ChartPanel() }
+        item { ChartPanel(income.toFloat() / maxMovement.toFloat(), expense.toFloat() / maxMovement.toFloat(), summary?.let { money(it.incomeMinor) } ?: "—", summary?.let { money(it.expenseMinor) } ?: "—") }
         item { SectionTitle("الوصول السريع", "كل أدوات الإدارة في متناولك") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -619,7 +655,7 @@ private fun Header() {
 }
 
 @Composable
-private fun FinanceHero(go: (String) -> Unit) {
+private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, expense: String, net: String) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF216BD0), Color(0xFF123A69), Color(0xFF0E2B50))))
@@ -633,15 +669,15 @@ private fun FinanceHero(go: (String) -> Unit) {
         }
         Spacer(Modifier.height(13.dp))
         Text("إجمالي الأرصدة", color = Color(0xFFBFD8F2), fontSize = 11.sp)
-        Text("—", color = Color.White, fontSize = 37.sp, fontWeight = FontWeight.ExtraBold)
-        Text("بانتظار تسجيل البيانات المالية", color = Color(0xFFBFD8F2), fontSize = 10.sp)
+        Text(balance, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+        Text("إجمالي أرصدة الحسابات التشغيلية", color = Color(0xFFBFD8F2), fontSize = 10.sp)
         Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = Color.White.copy(alpha = .2f))
         Spacer(Modifier.height(13.dp))
         Row {
-            HeroValue("الإيرادات", "—", Modifier.weight(1f))
-            HeroValue("المصروفات", "—", Modifier.weight(1f))
-            HeroValue("صافي الحركة", "—", Modifier.weight(1f))
+            HeroValue("الإيرادات", income, Modifier.weight(1f))
+            HeroValue("المصروفات", expense, Modifier.weight(1f))
+            HeroValue("صافي الربح", net, Modifier.weight(1f))
         }
     }
 }
@@ -679,14 +715,24 @@ private fun SmallMetric(title: String, value: String, icon: ImageVector, tint: C
 }
 
 @Composable
-private fun ChartPanel() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(SurfaceDark).padding(16.dp)) {
+private fun ChartPanel(incomeRatio: Float, expenseRatio: Float, incomeLabel: String, expenseLabel: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(SurfaceDark).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("الحركة المالية", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text("الإيرادات مقابل المصروفات", color = TextSoft, fontSize = 10.sp)
-        Box(Modifier.fillMaxWidth().height(105.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.InsertChartOutlined, null, tint = Color(0xFF6684A5), modifier = Modifier.size(28.dp))
-                Text("يظهر الرسم بعد تسجيل الحركات الفعلية", color = TextSoft, fontSize = 10.sp)
+        Text("مقارنة الإيرادات والمصروفات خلال الفترة", color = TextSoft, fontSize = 10.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("الإيرادات", color = TextSoft, fontSize = 10.sp, modifier = Modifier.width(65.dp))
+                Box(Modifier.weight(1f).height(9.dp).clip(CircleShape).background(Color(0xFF243C56))) {
+                    Box(Modifier.fillMaxWidth(incomeRatio.coerceIn(0f, 1f)).fillMaxHeight().background(Cyan))
+                }
+                Text(incomeLabel, color = TextMain, fontSize = 9.sp, modifier = Modifier.width(95.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("المصروفات", color = TextSoft, fontSize = 10.sp, modifier = Modifier.width(65.dp))
+                Box(Modifier.weight(1f).height(9.dp).clip(CircleShape).background(Color(0xFF243C56))) {
+                    Box(Modifier.fillMaxWidth(expenseRatio.coerceIn(0f, 1f)).fillMaxHeight().background(Gold))
+                }
+                Text(expenseLabel, color = TextMain, fontSize = 9.sp, modifier = Modifier.width(95.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(17.dp)) {
