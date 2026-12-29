@@ -3,8 +3,6 @@ package com.livenet.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,35 +18,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Navy = Color(0xFF081A33)
-private val Navy2 = Color(0xFF102B50)
-private val Blue = Color(0xFF2463D3)
-private val Cyan = Color(0xFF35C6E8)
-private val Gold = Color(0xFFE7B85C)
-private val Page = Color(0xFFF4F7FC)
-private val Ink = Color(0xFF152943)
-private val Muted = Color(0xFF78879B)
-private val Line = Color(0xFFE8EDF5)
-private val Green = Color(0xFF1EAA83)
+private val Deep = Color(0xFF07172D)
+private val Deep2 = Color(0xFF0D2545)
+private val Blue = Color(0xFF2675E8)
+private val Cyan = Color(0xFF42D5F2)
+private val Gold = Color(0xFFE9BC62)
+private val SurfaceDark = Color(0xFF102B4D)
+private val TextMain = Color(0xFFF4F8FF)
+private val TextSoft = Color(0xFFA8BED8)
+private val Green = Color(0xFF48D5A5)
 
-private data class Destination(val key: String, val title: String, val icon: ImageVector)
-private val tabs = listOf(
-    Destination("home", "الرئيسية", Icons.Default.Home),
-    Destination("stores", "البقالات", Icons.Default.Storefront),
-    Destination("finance", "المالية", Icons.Default.AccountBalanceWallet),
-    Destination("more", "المزيد", Icons.Default.GridView)
+private data class NavItem(val id: String, val label: String, val icon: ImageVector)
+private val navItems = listOf(
+    NavItem("home", "الرئيسية", Icons.Default.Home),
+    NavItem("stores", "البقالات", Icons.Default.Storefront),
+    NavItem("finance", "المالية", Icons.Default.AccountBalanceWallet),
+    NavItem("more", "المزيد", Icons.Default.GridView)
 )
 
 class MainActivity : ComponentActivity() {
@@ -59,366 +50,306 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun LiveNetApp() {
+private fun LiveNetApp() {
     var page by remember { mutableStateOf("home") }
-    val isTab = tabs.any { it.key == page }
-    MaterialTheme(
-        colorScheme = lightColorScheme(primary = Blue, secondary = Cyan, background = Page, surface = Color.White),
-        typography = Typography(
-            headlineLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp),
-            headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 22.sp),
-            titleLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 18.sp),
-            titleMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-            bodyLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp),
-            bodyMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp),
-            labelSmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp)
-        )
-    ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Blue, secondary = Cyan, background = Deep, surface = SurfaceDark)) {
+        CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             Scaffold(
-                containerColor = Page,
+                containerColor = Deep,
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White, tonalElevation = 10.dp, windowInsets = WindowInsets.navigationBars) {
-                        tabs.forEach { item ->
+                    NavigationBar(containerColor = Color(0xFF0B203B), contentColor = TextSoft) {
+                        navItems.forEach { item ->
                             NavigationBarItem(
-                                selected = page == item.key || (!isTab && item.key == parentTab(page)),
-                                onClick = { page = item.key },
-                                icon = { Icon(item.icon, null, modifier = Modifier.size(22.dp)) },
-                                label = { Text(item.title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                                colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = Color(0xFFEAF1FF), unselectedIconColor = Muted, unselectedTextColor = Muted)
+                                selected = page == item.id || (page in listOf("cards", "orders") && item.id == "stores") || (page in listOf("devices", "reports", "settings") && item.id == "more"),
+                                onClick = { page = item.id },
+                                icon = { Icon(item.icon, null, Modifier.size(21.dp)) },
+                                label = { Text(item.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Cyan, selectedTextColor = Cyan,
+                                    indicatorColor = Color(0xFF183B63),
+                                    unselectedIconColor = TextSoft, unselectedTextColor = TextSoft
+                                )
                             )
                         }
                     }
                 }
-            ) { insets ->
-                if (page == "home") HomeScreen(Modifier.fillMaxSize().padding(insets), { page = it })
-                else ModuleScreen(page, Modifier.fillMaxSize().padding(insets), { page = parentTab(page) }, { page = it })
+            ) { padding ->
+                if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
+                else ModulePage(page, Modifier.fillMaxSize().padding(padding)) { page = it }
             }
         }
     }
 }
 
-private fun parentTab(page: String) = when (page) {
-    "cards", "orders" -> "stores"
-    "devices", "reports", "settings" -> "more"
-    else -> "home"
-}
-
 @Composable
-private fun HomeScreen(modifier: Modifier, navigate: (String) -> Unit) {
+private fun Dashboard(modifier: Modifier, go: (String) -> Unit) {
     LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(19.dp)
+        modifier = modifier.background(Brush.verticalGradient(listOf(Deep, Color(0xFF0A1E38), Deep))),
+        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item { BrandHeader() }
-        item { GreetingRow() }
-        item { FinancialOverview(navigate) }
-        item { SectionHeading("نظرة عامة", "ملخص الحسابات") }
+        item { Header() }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                MetricCard("الإيرادات", "—", "خلال الفترة", Icons.Default.TrendingUp, Color(0xFFE8F7F2), Green, Modifier.weight(1f))
-                MetricCard("المصروفات", "—", "خلال الفترة", Icons.Default.TrendingDown, Color(0xFFFFF1EC), Color(0xFFE78362), Modifier.weight(1f))
-            }
-        }
-        item { ChartCard() }
-        item { SectionHeading("الوصول السريع", "إدارة العمليات اليومية") }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    ActionTile("مبيعات الكروت", "إدارة البيع للبقالات", Icons.Default.PointOfSale, Modifier.weight(1f)) { navigate("cards") }
-                    ActionTile("طلبات البقالات", "مراجعة واعتماد الطلبات", Icons.Default.ReceiptLong, Modifier.weight(1f)) { navigate("orders") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("مرحباً بك", color = TextSoft, fontSize = 12.sp)
+                    Text("لوحة التحكم", color = TextMain, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("إدارة شبكتك.. بوضوح وتحكم", color = TextSoft, fontSize = 11.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    ActionTile("الحسابات والصناديق", "الأرصدة والحركة المالية", Icons.Default.AccountBalanceWallet, Modifier.weight(1f)) { navigate("finance") }
-                    ActionTile("الأجهزة والشبكة", "الأجهزة وحالة الاتصال", Icons.Default.Router, Modifier.weight(1f)) { navigate("devices") }
+                Surface(shape = CircleShape, color = SurfaceDark) {
+                    IconButton(onClick = { }) { Icon(Icons.Default.NotificationsNone, "الإشعارات", tint = Cyan) }
                 }
             }
         }
-        item { ActivityCard() }
-        item { SyncStatus() }
+        item { FinanceHero(go) }
+        item { SectionTitle("مؤشرات الأداء", "ملخص مالي مباشر") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallMetric("الإيرادات", "—", Icons.Default.TrendingUp, Green, Modifier.weight(1f))
+                SmallMetric("المصروفات", "—", Icons.Default.TrendingDown, Gold, Modifier.weight(1f))
+            }
+        }
+        item { ChartPanel() }
+        item { SectionTitle("الوصول السريع", "كل أدوات الإدارة في متناولك") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionCard("مبيعات الكروت", "بيع وتوزيع للبقالات", Icons.Default.PointOfSale, Modifier.weight(1f)) { go("cards") }
+                    ActionCard("طلبات البقالات", "مراجعة واعتماد", Icons.Default.ReceiptLong, Modifier.weight(1f)) { go("orders") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionCard("الحسابات والصناديق", "الأرصدة والحركات", Icons.Default.AccountBalanceWallet, Modifier.weight(1f)) { go("finance") }
+                    ActionCard("الأجهزة والشبكة", "متابعة الأجهزة", Icons.Default.Router, Modifier.weight(1f)) { go("devices") }
+                }
+            }
+        }
+        item { RecentPanel() }
+        item { SyncPanel() }
     }
 }
 
 @Composable
-private fun BrandHeader() {
+private fun Header() {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Navy2, Navy, Color(0xFF102F59))))
-            .padding(horizontal = 18.dp, vertical = 18.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF173E6C), Deep2, Color(0xFF102D51))))
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(58.dp).clip(RoundedCornerShape(19.dp))
-                .background(Brush.linearGradient(listOf(Cyan, Blue))),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(painter = painterResource(com.livenet.app.R.drawable.ic_livenet_logo), contentDescription = "LIVE NET Wi-Fi 5G", modifier = Modifier.fillMaxSize().padding(3.dp))
-        }
-        Spacer(Modifier.width(13.dp))
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.ic_livenet_logo),
+            contentDescription = "شعار LIVE NET Wi-Fi 5G",
+            modifier = Modifier.size(57.dp).clip(RoundedCornerShape(16.dp))
+        )
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("LIVE NET", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            Text("تقنيات ذكية .. لشبكة أقوى", color = Color(0xFFB9D5ED), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text("LIVE NET", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+            Text("تقنيات ذكية .. لشبكة أقوى", color = TextSoft, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("5G", color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Box(Modifier.width(27.dp).height(2.dp).clip(CircleShape).background(Gold))
-        }
-    }
-}
-
-@Composable
-private fun GreetingRow() {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("لوحة التحكم", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text("متابعة أعمال الشبكة في مكان واحد", color = Muted, fontSize = 12.sp)
-        }
-        Surface(color = Color.White, shape = CircleShape, shadowElevation = 2.dp) {
-            IconButton(onClick = { }) { Icon(Icons.Default.NotificationsNone, "الإشعارات", tint = Ink) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("5G", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Box(Modifier.width(28.dp).height(2.dp).clip(CircleShape).background(Gold))
         }
     }
 }
 
 @Composable
-private fun FinancialOverview(navigate: (String) -> Unit) {
+private fun FinanceHero(go: (String) -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2367C8), Navy2)))
-            .clickable { navigate("finance") }.padding(19.dp)
+            .background(Brush.linearGradient(listOf(Color(0xFF216BD0), Color(0xFF123A69), Color(0xFF0E2B50))))
+            .clickable { go("finance") }.padding(19.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("المركز المالي", color = Color(0xFFD6E8FA), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Surface(color = Color(0x26FFFFFF), shape = RoundedCornerShape(10.dp)) {
+            Text("المركز المالي", color = Color(0xFFD9ECFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Surface(color = Color(0x2AFFFFFF), shape = RoundedCornerShape(11.dp)) {
                 Icon(Icons.Default.AccountBalanceWallet, null, tint = Gold, modifier = Modifier.padding(9.dp).size(19.dp))
             }
         }
-        Spacer(Modifier.height(15.dp))
-        Text("إجمالي الأرصدة", color = Color(0xFFBBD5EE), fontSize = 12.sp)
-        Spacer(Modifier.height(3.dp))
-        Text("—", color = Color.White, fontSize = 35.sp, fontWeight = FontWeight.ExtraBold)
-        Text("لا توجد بيانات مالية مسجلة بعد", color = Color(0xFFBBD5EE), fontSize = 11.sp)
-        Spacer(Modifier.height(18.dp))
-        HorizontalDivider(color = Color.White.copy(alpha = .18f))
         Spacer(Modifier.height(13.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OverviewValue("الإيرادات", "—", Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(31.dp).background(Color.White.copy(alpha = .2f)))
-            OverviewValue("المصروفات", "—", Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(31.dp).background(Color.White.copy(alpha = .2f)))
-            OverviewValue("صافي الحركة", "—", Modifier.weight(1f))
+        Text("إجمالي الأرصدة", color = Color(0xFFBFD8F2), fontSize = 11.sp)
+        Text("—", color = Color.White, fontSize = 37.sp, fontWeight = FontWeight.ExtraBold)
+        Text("بانتظار تسجيل البيانات المالية", color = Color(0xFFBFD8F2), fontSize = 10.sp)
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = Color.White.copy(alpha = .2f))
+        Spacer(Modifier.height(13.dp))
+        Row {
+            HeroValue("الإيرادات", "—", Modifier.weight(1f))
+            HeroValue("المصروفات", "—", Modifier.weight(1f))
+            HeroValue("صافي الحركة", "—", Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun OverviewValue(label: String, value: String, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = Color(0xFFBBD5EE), fontSize = 10.sp)
+private fun HeroValue(label: String, value: String, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = TextSoft, fontSize = 10.sp)
         Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun SectionHeading(title: String, subtitle: String) {
+private fun SectionTitle(title: String, subtitle: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-            Text(subtitle, color = Muted, fontSize = 11.sp)
+            Text(title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text(subtitle, color = TextSoft, fontSize = 10.sp)
         }
-        Box(Modifier.width(4.dp).height(31.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Cyan, Blue))))
+        Box(Modifier.width(4.dp).height(29.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Cyan, Blue))))
     }
 }
 
 @Composable
-private fun MetricCard(title: String, value: String, note: String, icon: ImageVector, iconBg: Color, iconTint: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(iconBg), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = iconTint, modifier = Modifier.size(19.dp))
-            }
+private fun SmallMetric(title: String, value: String, icon: ImageVector, tint: Color, modifier: Modifier) {
+    Row(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = TextSoft, fontSize = 11.sp)
+            Text(value, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         }
-        Text(value, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-        Text(note, color = Muted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun ChartCard() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(17.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("الحركة المالية", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("الإيرادات مقابل المصروفات", color = Muted, fontSize = 11.sp)
-            }
-            Surface(color = Color(0xFFF0F5FD), shape = RoundedCornerShape(9.dp)) {
-                Text("شهري", color = Blue, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(118.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val gap = size.height / 4
-                for (i in 0..3) {
-                    val y = gap * i + 7f
-                    drawLine(Line, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx())
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Icons.Default.InsertChartOutlined, null, tint = Color(0xFFB7C5D8), modifier = Modifier.size(27.dp))
-                Text("سيظهر الرسم البياني بعد تسجيل الحركات", color = Muted, fontSize = 10.sp)
-            }
-        }
-        Spacer(Modifier.height(7.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            LegendDot(Cyan, "الإيرادات")
-            LegendDot(Gold, "المصروفات")
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
         }
     }
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
+private fun ChartPanel() {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(SurfaceDark).padding(16.dp)) {
+        Text("الحركة المالية", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("الإيرادات مقابل المصروفات", color = TextSoft, fontSize = 10.sp)
+        Box(Modifier.fillMaxWidth().height(105.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Default.InsertChartOutlined, null, tint = Color(0xFF6684A5), modifier = Modifier.size(28.dp))
+                Text("يظهر الرسم بعد تسجيل الحركات الفعلية", color = TextSoft, fontSize = 10.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+            Legend(Cyan, "الإيرادات")
+            Legend(Gold, "المصروفات")
+        }
+    }
+}
+
+@Composable
+private fun Legend(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-        Text(label, color = Muted, fontSize = 10.sp)
+        Text(label, color = TextSoft, fontSize = 10.sp)
     }
 }
 
 @Composable
-private fun ActionTile(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+private fun ActionCard(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, click: () -> Unit) {
     Column(
-        modifier.height(112.dp).clip(RoundedCornerShape(19.dp)).background(Color.White)
-            .clickable(onClick = onClick).padding(14.dp),
+        modifier.height(112.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceDark)
+            .clickable(onClick = click).padding(13.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(39.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Blue, modifier = Modifier.size(21.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Cyan, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.weight(1f))
-            Icon(Icons.Default.ArrowOutward, null, tint = Color(0xFFB2BECE), modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.ArrowOutward, null, tint = Color(0xFF7592B2), modifier = Modifier.size(15.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, fontSize = 9.sp)
+            Text(title, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = TextSoft, fontSize = 9.sp)
         }
     }
 }
 
 @Composable
-private fun ActivityCard() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(Color.White).padding(17.dp)) {
+private fun RecentPanel() {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceDark).padding(16.dp)) {
+        Text("آخر العمليات", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(13.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("آخر العمليات", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("السجل", color = Blue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(15.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFF0F5FD)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.History, null, tint = Blue)
+            Box(Modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.History, null, tint = Cyan)
             }
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("لا توجد عمليات حتى الآن", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("ستظهر هنا أحدث المبيعات والطلبات والحركات", color = Muted, fontSize = 10.sp)
+                Text("لا توجد عمليات مسجلة", color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("ستظهر هنا أحدث المبيعات والطلبات", color = TextSoft, fontSize = 9.sp)
             }
         }
     }
 }
 
 @Composable
-private fun SyncStatus() {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFEAF7F5)).padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+private fun SyncPanel() {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF103B3A)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.CloudQueue, null, tint = Green, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("جاهز للعمل دون اتصال — المزامنة السحابية قيد الإعداد", color = Color(0xFF277D69), fontSize = 10.sp, modifier = Modifier.weight(1f))
+        Text("حالة المزامنة السحابية ستظهر هنا", color = Color(0xFFB9F0DF), fontSize = 10.sp, modifier = Modifier.weight(1f))
         Box(Modifier.size(7.dp).clip(CircleShape).background(Green))
     }
 }
 
 @Composable
-private fun ModuleScreen(page: String, modifier: Modifier, back: () -> Unit, navigate: (String) -> Unit) {
-    val dest = when (page) {
-        "stores" -> Destination(page, "إدارة البقالات", Icons.Default.Storefront)
-        "cards" -> Destination(page, "مبيعات الكروت", Icons.Default.PointOfSale)
-        "orders" -> Destination(page, "طلبات البقالات", Icons.Default.ReceiptLong)
-        "finance" -> Destination(page, "الحسابات والصناديق", Icons.Default.AccountBalanceWallet)
-        "devices" -> Destination(page, "الأجهزة والشبكة", Icons.Default.Router)
-        "reports" -> Destination(page, "التقارير والتحليلات", Icons.Default.Analytics)
-        "settings" -> Destination(page, "الإعدادات", Icons.Default.Settings)
-        else -> Destination(page, "المزيد", Icons.Default.GridView)
+private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit) {
+    val title = when (page) {
+        "stores" -> "إدارة البقالات"
+        "cards" -> "مبيعات الكروت"
+        "orders" -> "طلبات البقالات"
+        "finance" -> "الحسابات والصناديق"
+        "devices" -> "الأجهزة والشبكة"
+        "reports" -> "التقارير والتحليلات"
+        "settings" -> "الإعدادات"
+        else -> "المزيد"
     }
-    Column(modifier.background(Page)) {
-        Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(Icons.Default.ArrowForward, "رجوع", tint = Ink) }
-            Spacer(Modifier.width(5.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(dest.title, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                Text("LIVE NET  •  لوحة الإدارة", color = Muted, fontSize = 10.sp)
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back(if (page in listOf("cards", "orders")) "stores" else if (page in listOf("devices", "reports", "settings")) "more" else "home") }) {
+                Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain)
             }
-            IconButton(onClick = { }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Muted) }
+            Text(title, color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Navy2, Navy))).padding(19.dp)) {
-                    Icon(dest.icon, null, tint = Cyan, modifier = Modifier.size(29.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Text(dest.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("إدارة ومتابعة جميع تفاصيل هذا القسم", color = Color(0xFFB9D5ED), fontSize = 11.sp)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(19.dp)) {
+                    Text("LIVE NET  •  5G", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("إدارة ومتابعة هذا القسم", color = TextSoft, fontSize = 11.sp)
                 }
             }
             when (page) {
                 "stores" -> {
-                    item { ModuleRow("طلبات البقالات", "مراجعة الطلبات واعتمادها أو رفضها", Icons.Default.ReceiptLong) { navigate("orders") } }
-                    item { ModuleRow("مبيعات الكروت", "عمليات البيع والتسليم للبقالات", Icons.Default.PointOfSale) { navigate("cards") } }
+                    item { ModuleRow("طلبات البقالات", "مراجعة الطلبات واعتمادها أو رفضها", Icons.Default.ReceiptLong) { back("orders") } }
+                    item { ModuleRow("مبيعات الكروت", "إدارة البيع والتسليم للبقالات", Icons.Default.PointOfSale) { back("cards") } }
                 }
                 "more" -> {
-                    item { ModuleRow("الأجهزة والشبكة", "الأجهزة وحالة الاتصال", Icons.Default.Router) { navigate("devices") } }
-                    item { ModuleRow("التقارير والتحليلات", "المؤشرات والرسوم البيانية", Icons.Default.Analytics) { navigate("reports") } }
-                    item { ModuleRow("الإعدادات", "إعدادات التطبيق والهوية", Icons.Default.Settings) { navigate("settings") } }
+                    item { ModuleRow("الأجهزة والشبكة", "متابعة الأجهزة وحالة الاتصال", Icons.Default.Router) { back("devices") } }
+                    item { ModuleRow("التقارير والتحليلات", "المؤشرات والرسوم البيانية", Icons.Default.Analytics) { back("reports") } }
+                    item { ModuleRow("الإعدادات", "إعدادات التطبيق والهوية", Icons.Default.Settings) { back("settings") } }
                 }
-                "finance" -> {
-                    item { ModuleRow("الصناديق والحسابات", "الأرصدة والحسابات الشخصية", Icons.Default.AccountBalanceWallet) { } }
-                    item { ModuleRow("الإيرادات والمصروفات", "تسجيل ومراجعة الحركات المالية", Icons.Default.SwapVert) { } }
-                    item { ModuleRow("حركة الأرصدة", "التحويلات والتسويات والديون", Icons.Default.CompareArrows) { } }
+                else -> item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SurfaceDark).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.HourglassEmpty, null, tint = Cyan, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("القسم جاهز لاستكمال الوظائف", color = TextMain, fontWeight = FontWeight.Bold)
+                        Text("لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.", color = TextSoft, fontSize = 10.sp)
+                    }
                 }
-                "orders" -> item { EmptyState("لا توجد طلبات معروضة", "ستظهر الطلبات الجديدة هنا بعد تفعيل الربط بالبيانات.", Icons.Default.Inbox) }
-                "cards" -> item { EmptyState("سجل المبيعات فارغ", "ستظهر عمليات بيع الكروت للبقالات بعد تسجيلها.", Icons.Default.PointOfSale) }
-                "devices" -> item { EmptyState("لا توجد أجهزة معروضة", "ستظهر الأجهزة وحالة اتصالها عند ربط الشبكة.", Icons.Default.Router) }
-                "reports" -> item { EmptyState("التقارير بانتظار البيانات", "لن نعرض رسوماً أو أرقاماً افتراضية؛ ستُبنى المؤشرات من الحركات الفعلية.", Icons.Default.InsertChart) }
-                else -> item { ModuleRow("إعدادات الهوية", "اسم التطبيق والمظهر وتفضيلات العرض", Icons.Default.Palette) { } }
             }
         }
     }
 }
 
 @Composable
-private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Color.White).clickable(onClick = onClick).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(43.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Blue, modifier = Modifier.size(22.dp))
+private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(SurfaceDark).clickable(onClick = click).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Cyan)
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, fontSize = 10.sp)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = TextSoft, fontSize = 9.sp)
         }
-        Icon(Icons.Default.ChevronLeft, null, tint = Color(0xFF9BAABD))
-    }
-}
-
-@Composable
-private fun EmptyState(title: String, description: String, icon: ImageVector) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(Color.White).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Box(Modifier.size(54.dp).clip(CircleShape).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Blue, modifier = Modifier.size(26.dp))
-        }
-        Text(title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text(description, color = Muted, fontSize = 11.sp)
+        Icon(Icons.Default.ChevronLeft, null, tint = TextSoft)
     }
 }
