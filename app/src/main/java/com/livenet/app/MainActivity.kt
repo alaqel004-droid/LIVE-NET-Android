@@ -56,32 +56,115 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LiveNetApp() {
     var page by remember { mutableStateOf("home") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val auth = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    var session by remember { mutableStateOf<com.livenet.app.data.LiveNetSession?>(null) }
+    var checkingSession by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        session = auth.restoreSession()
+        checkingSession = false
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Blue, secondary = Cyan, background = Deep, surface = SurfaceDark)) {
         CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
-            Scaffold(
-                containerColor = Deep,
-                bottomBar = {
-                    NavigationBar(containerColor = Color(0xFF0B203B), contentColor = TextSoft) {
-                        navItems.forEach { item ->
-                            NavigationBarItem(
-                                selected = page == item.id || (page in listOf("cards", "orders") && item.id == "stores") || (page in listOf("devices", "reports", "settings") && item.id == "more"),
-                                onClick = { page = item.id },
-                                icon = { Icon(item.icon, null, Modifier.size(21.dp)) },
-                                label = { Text(item.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Cyan, selectedTextColor = Cyan,
-                                    indicatorColor = Color(0xFF183B63),
-                                    unselectedIconColor = TextSoft, unselectedTextColor = TextSoft
+            if (checkingSession) {
+                Box(Modifier.fillMaxSize().background(Deep), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Cyan)
+                }
+            } else if (session == null) {
+                AuthScreen(
+                    onSignIn = { email, password ->
+                        auth.signIn(email, password).also { session = it }
+                    }
+                )
+            } else {
+                Scaffold(
+                    containerColor = Deep,
+                    bottomBar = {
+                        NavigationBar(containerColor = Color(0xFF0B203B), contentColor = TextSoft) {
+                            navItems.forEach { item ->
+                                NavigationBarItem(
+                                    selected = page == item.id || (page in listOf("cards", "orders") && item.id == "stores") || (page in listOf("devices", "reports", "settings") && item.id == "more"),
+                                    onClick = { page = item.id },
+                                    icon = { Icon(item.icon, null, Modifier.size(21.dp)) },
+                                    label = { Text(item.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Cyan, selectedTextColor = Cyan,
+                                        indicatorColor = Color(0xFF183B63),
+                                        unselectedIconColor = TextSoft, unselectedTextColor = TextSoft
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
+                ) { padding ->
+                    if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
+                    else ModulePage(page, Modifier.fillMaxSize().padding(padding)) { page = it }
                 }
-            ) { padding ->
-                if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
-                else ModulePage(page, Modifier.fillMaxSize().padding(padding)) { page = it }
             }
         }
+    }
+}
+
+@Composable
+private fun AuthScreen(onSignIn: suspend (String, String) -> com.livenet.app.data.LiveNetSession) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Deep2, Deep, Color(0xFF06101F))))
+            .padding(horizontal = 25.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Header()
+        Spacer(Modifier.height(30.dp))
+        Text("تسجيل الدخول", color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(7.dp))
+        Text("استخدم حساب LIVE NET المعتمد", color = TextSoft, fontSize = 12.sp)
+        Spacer(Modifier.height(23.dp))
+        OutlinedTextField(
+            value = email, onValueChange = { email = it; error = null },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("البريد الإلكتروني") },
+            leadingIcon = { Icon(Icons.Default.Email, null, tint = Cyan) }
+        )
+        Spacer(Modifier.height(11.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it; error = null },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("كلمة المرور") },
+            leadingIcon = { Icon(Icons.Default.Lock, null, tint = Cyan) }
+        )
+        error?.let {
+            Spacer(Modifier.height(9.dp))
+            Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(19.dp))
+        Button(
+            onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    runCatching { onSignIn(email, password) }
+                        .onFailure { error = it.message ?: "تعذر تسجيل الدخول" }
+                    busy = false
+                }
+            },
+            enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(51.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Blue)
+        ) {
+            if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(19.dp), strokeWidth = 2.dp)
+            else Text("دخول آمن", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("تُحفظ جلسة الدخول مشفّرة على الجهاز.", color = TextSoft, fontSize = 10.sp)
     }
 }
 
