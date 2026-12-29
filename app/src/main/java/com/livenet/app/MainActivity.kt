@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 private val Deep = Color(0xFF07172D)
 private val Deep2 = Color(0xFF0D2545)
@@ -64,6 +65,10 @@ private fun LiveNetApp() {
     var access by remember { mutableStateOf<com.livenet.app.data.LiveNetAccess?>(null) }
     var checkingSession by remember { mutableStateOf(true) }
     var accessError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(access?.networkId) {
+        access?.networkId?.let { schedulePeriodicSync(context.applicationContext, it) }
+    }
 
     LaunchedEffect(Unit) {
         val restored = auth.restoreSession()
@@ -150,7 +155,7 @@ private fun LiveNetApp() {
                     }
                 ) { padding ->
                     if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
-                    else ModulePage(page, Modifier.fillMaxSize().padding(padding)) { page = it }
+                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!) { page = it }
                 }
             }
         }
@@ -312,6 +317,36 @@ private fun AuthScreen(
         }
         Text("تُحفظ جلسة الدخول مشفّرة على الجهاز.", color = TextSoft, fontSize = 10.sp)
     }
+}
+
+private fun schedulePeriodicSync(context: android.content.Context, networkId: String) {
+    val constraints = androidx.work.Constraints.Builder()
+        .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()
+    val request = androidx.work.PeriodicWorkRequestBuilder<com.livenet.app.data.LiveNetSyncWorker>(
+        15, TimeUnit.MINUTES
+    ).setInputData(androidx.work.workDataOf(
+        com.livenet.app.data.LiveNetSyncWorker.KEY_NETWORK_ID to networkId
+    )).setConstraints(constraints).build()
+    androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        com.livenet.app.data.LiveNetSyncWorker.UNIQUE_WORK_NAME,
+        androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
+        request
+    )
+}
+
+private fun scheduleImmediateSync(context: android.content.Context, networkId: String) {
+    val request = androidx.work.OneTimeWorkRequestBuilder<com.livenet.app.data.LiveNetSyncWorker>()
+        .setInputData(androidx.work.workDataOf(
+            com.livenet.app.data.LiveNetSyncWorker.KEY_NETWORK_ID to networkId
+        ))
+        .setConstraints(androidx.work.Constraints.Builder()
+            .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+        .build()
+    androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+        com.livenet.app.data.LiveNetSyncWorker.UNIQUE_WORK_NAME + "-immediate",
+        androidx.work.ExistingWorkPolicy.REPLACE,
+        request
+    )
 }
 
 @Composable
@@ -522,7 +557,7 @@ private fun SyncPanel() {
 }
 
 @Composable
-private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit) {
+private fun ModulePage(page: String, modifier: Modifier, networkId: String, back: (String) -> Unit) {
     val title = when (page) {
         "stores" -> "إدارة البقالات"
         "cards" -> "مبيعات الكروت"
@@ -534,7 +569,7 @@ private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit)
         else -> "المزيد"
     }
     if (page == "stores") {
-        StoreManagementPage(modifier, back)
+        StoreManagementPage(modifier, back, networkId)
         return
     }
     if (page == "orders") {
@@ -670,7 +705,7 @@ private fun OrderManagementPage(modifier: Modifier, back: (String) -> Unit) {
     }
 }
 @Composable
-private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
+private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
     var stores by remember { mutableStateOf(database.listActiveStores()) }
@@ -724,6 +759,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
                         if (database.archiveStore(store.id, System.currentTimeMillis())) {
                             stores = database.listActiveStores()
                             pendingCount = database.pendingSyncCount()
+                            scheduleImmediateSync(context.applicationContext, networkId)
                         }
                     }) { Icon(Icons.Default.Archive, "أرشفة البقالة", tint = Gold) }
                 }
@@ -756,6 +792,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
                     stores = database.listActiveStores()
                     pendingCount = database.pendingSyncCount()
                     showAdd = false
+                    scheduleImmediateSync(context.applicationContext, networkId)
                 }.onFailure { error = it.message ?: "تعذر حفظ البقالة" }
             }
         }) { Text("حفظ", color = Cyan) } },
