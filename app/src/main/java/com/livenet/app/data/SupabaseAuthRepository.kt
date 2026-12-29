@@ -413,7 +413,7 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_receipt_number", receiptNumber.trim())
         .put("p_amount_minor", amountMinor)
         .put("p_payment_method", paymentMethod)
-        .put("p_transfer_reference", transferReference.trim().ifBlank { JSONObject.NULL })
+        .put("p_transfer_reference", if (transferReference.isBlank()) JSONObject.NULL else transferReference.trim())
         .put("p_note", note.trim()))
 
     suspend fun createCardProduct(session: LiveNetSession, networkId: String, name: String, denominationMinor: Long) =
