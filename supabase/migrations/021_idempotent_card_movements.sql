@@ -39,6 +39,9 @@ begin
   select network_id into v_network_id from public.card_batches where id = p_batch_id;
   if not found then raise exception 'BATCH_NOT_FOUND'; end if;
   if not public.is_network_admin(v_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if not exists (select 1 from public.networks where id = v_network_id and is_active) then
+    raise exception 'NETWORK_NOT_ACTIVE';
+  end if;
 
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(v_network_id::text || ':' || p_client_delivery_id::text, 0)
@@ -118,9 +121,10 @@ begin
   if p_client_sale_id is null then raise exception 'CLIENT_SALE_ID_REQUIRED'; end if;
   if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
 
-  select network_id into v_network_id
-  from public.stores
-  where id = p_store_id and is_active and archived_at is null;
+  select s.network_id into v_network_id
+  from public.stores s
+  join public.networks n on n.id = s.network_id and n.is_active
+  where s.id = p_store_id and s.is_active and s.archived_at is null;
   if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
 
   perform pg_catalog.pg_advisory_xact_lock(
