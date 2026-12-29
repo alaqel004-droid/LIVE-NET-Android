@@ -134,7 +134,7 @@ private fun LiveNetApp() {
                     message = "الحساب مسجل، لكنه غير مرتبط بشبكة LIVE NET. يلزم اعتماد الإدارة وربط الحساب بالشبكة.",
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
-                access!!.profileRole == "store_user" && access!!.storeId != null && session != null -> StorePortalPage(
+                access!!.profileRole == "store_user" && access!!.storeId != null && access!!.networkId != null && session != null -> StorePortalPage(
                     modifier = Modifier.fillMaxSize(),
                     session = session!!,
                     storeId = access!!.storeId!!,
