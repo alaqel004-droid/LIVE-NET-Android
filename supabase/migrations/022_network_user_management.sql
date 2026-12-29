@@ -17,7 +17,7 @@ declare
 begin
   if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
   if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
-  if p_member_role not in ('operator','viewer') then raise exception 'INVALID_MEMBER_ROLE'; end if;
+  if p_member_role is null or p_member_role not in ('operator','viewer') then raise exception 'INVALID_MEMBER_ROLE'; end if;
 
   select * into v_profile
   from public.user_profiles
@@ -62,8 +62,8 @@ declare
 begin
   if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
   if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
-  if p_user_id = (select auth.uid()) then raise exception 'CANNOT_CHANGE_OWN_ROLE';
-  if p_member_role not in ('operator','viewer') then raise exception 'INVALID_MEMBER_ROLE'; end if;
+  if p_user_id = (select auth.uid()) then raise exception 'CANNOT_CHANGE_OWN_ROLE'; end if;
+  if p_member_role is null or p_member_role not in ('operator','viewer') then raise exception 'INVALID_MEMBER_ROLE'; end if;
 
   select member_role into v_old_role
   from public.network_members
