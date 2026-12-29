@@ -692,6 +692,10 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         FinancePage(modifier, back, session, networkId)
         return
     }
+    if (page == "cards") {
+        CardManagementPage(modifier, back, session, networkId)
+        return
+    }
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back(if (page in listOf("cards", "orders")) "stores" else if (page in listOf("devices", "reports", "settings")) "more" else "home") }) {
@@ -770,6 +774,223 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
             }
         }
     }
+}
+
+@Composable
+private fun CardManagementPage(
+    modifier: Modifier,
+    back: (String) -> Unit,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var products by remember { mutableStateOf<List<com.livenet.app.data.LiveNetCardProduct>>(emptyList()) }
+    var batches by remember { mutableStateOf<List<com.livenet.app.data.LiveNetCardBatch>>(emptyList()) }
+    var stores by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStore>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var showProduct by remember { mutableStateOf(false) }
+    var showBatch by remember { mutableStateOf(false) }
+    var showDelivery by remember { mutableStateOf(false) }
+    var productName by remember { mutableStateOf("") }
+    var denomination by remember { mutableStateOf("") }
+    var batchLabel by remember { mutableStateOf("") }
+    var batchQuantity by remember { mutableStateOf("") }
+    var batchCost by remember { mutableStateOf("0") }
+    var deliveryQuantity by remember { mutableStateOf("") }
+    var deliveryNote by remember { mutableStateOf("") }
+    var selectedProduct by remember { mutableStateOf<com.livenet.app.data.LiveNetCardProduct?>(null) }
+    var selectedBatch by remember { mutableStateOf<com.livenet.app.data.LiveNetCardBatch?>(null) }
+    var selectedStore by remember { mutableStateOf<com.livenet.app.data.LiveNetStore?>(null) }
+    var productMenu by remember { mutableStateOf(false) }
+    var batchMenu by remember { mutableStateOf(false) }
+    var storeMenu by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            runCatching {
+                products = api.fetchNetworkCardProducts(session, networkId)
+                batches = api.fetchNetworkCardBatches(session, networkId)
+                stores = api.fetchNetworkStores(session, networkId).filter { !it.archived }
+                if (selectedProduct == null) selectedProduct = products.firstOrNull()
+                if (selectedBatch == null) selectedBatch = batches.firstOrNull { it.quantityRemaining > 0 }
+                if (selectedStore == null) selectedStore = stores.firstOrNull()
+                error = null
+            }.onFailure { error = it.message ?: "تعذر تحميل مخزون الكروت" }
+            loading = false
+        }
+    }
+    LaunchedEffect(networkId, session.userId) { refresh() }
+
+    fun digits(code: String): Int = when (code.uppercase()) {
+        "JPY", "KRW", "CLP", "VND", "ISK", "UGX", "XAF", "XOF" -> 0
+        "KWD", "BHD", "OMR", "JOD", "TND", "LYD", "IQD" -> 3
+        else -> 2
+    }
+    fun toMinor(value: String, code: String): Long? = runCatching {
+        java.math.BigDecimal(value.trim().replace(',', '.')).movePointRight(digits(code))
+            .setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact().takeIf { it > 0 }
+    }.getOrNull()
+    fun showMoney(value: Long, code: String): String =
+        java.math.BigDecimal.valueOf(value).movePointLeft(digits(code)).toPlainString() + " " + code
+
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Text("مبيعات ومخزون الكروت", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        if (loading && products.isEmpty() && batches.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(17.dp)) {
+                    Text("LIVE NET  •  مخزون الكروت", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("توريد ومتابعة مخزون البقالات", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("التسليم من دفعات الشبكة إلى البقالات فقط.", color = TextSoft, fontSize = 10.sp)
+                }
+            }
+            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
+            notice?.let { item { Text(it, color = Green, fontSize = 10.sp) } }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Button(onClick = { productName = ""; denomination = ""; showProduct = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("منتج جديد", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { batchLabel = ""; batchQuantity = ""; batchCost = "0"; showBatch = true; error = null }, modifier = Modifier.weight(1f), enabled = products.isNotEmpty()) { Text("دفعة كروت", fontSize = 10.sp) }
+                }
+                Button(onClick = { deliveryQuantity = ""; deliveryNote = ""; showDelivery = true; error = null }, modifier = Modifier.fillMaxWidth(), enabled = batches.any { it.quantityRemaining > 0 } && stores.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176B62))) {
+                    Icon(Icons.Default.LocalShipping, null); Spacer(Modifier.width(7.dp)); Text("تسليم كروت إلى بقالة")
+                }
+            }
+            item { SectionTitle("منتجات الكروت", "فئات الكروت وقيمتها الاسمية") }
+            if (products.isEmpty()) item { EmptyState("لا توجد منتجات", "أنشئ أول فئة كروت قبل إدخال دفعة مخزون.") }
+            else items(products.size) { index ->
+                val product = products[index]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(product.name, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(if (product.isActive) "نشط" else "غير نشط", color = TextSoft, fontSize = 9.sp)
+                    }
+                    Text(showMoney(product.denominationMinor, product.currencyCode), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            item { SectionTitle("دفعات المخزون", "المتبقي في مخزون الشبكة بعد التسليم") }
+            if (batches.isEmpty()) item { EmptyState("لا توجد دفعات مخزون", "أضف دفعة بعد إنشاء المنتج.") }
+            else items(batches.size) { index ->
+                val batch = batches[index]
+                val product = products.firstOrNull { it.id == batch.productId }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(product?.name ?: "منتج", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("دفعة: ${batch.label} • مستلم: ${batch.quantityReceived}", color = TextSoft, fontSize = 9.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(batch.quantityRemaining.toString(), color = Cyan, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("متبقي", color = TextSoft, fontSize = 9.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showProduct) AlertDialog(
+        onDismissRequest = { if (!busy) showProduct = false }, containerColor = SurfaceDark,
+        title = { Text("إنشاء منتج كروت", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text("اسم الفئة") })
+            OutlinedTextField(value = denomination, onValueChange = { denomination = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("القيمة الاسمية") })
+            Text("العملة: تُستخدم عملة الشبكة المحددة عند التأسيس.", color = TextSoft, fontSize = 10.sp)
+            error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+        } },
+        confirmButton = { TextButton(enabled = !busy && productName.trim().length >= 2, onClick = {
+            val minor = toMinor(denomination, session.email.let { "SAR" })
+            if (minor == null) { error = "أدخل قيمة اسمية صحيحة"; return@TextButton }
+            busy = true
+            scope.launch {
+                runCatching { api.createCardProduct(session, networkId, productName, minor) }
+                    .onSuccess { showProduct = false; notice = "تم إنشاء المنتج."; refresh() }
+                    .onFailure { error = it.message ?: "تعذر إنشاء المنتج" }
+                busy = false
+            }
+        }) { Text(if (busy) "جارٍ..." else "حفظ", color = Cyan) } },
+        dismissButton = { TextButton(onClick = { showProduct = false }) { Text("إلغاء", color = TextSoft) } }
+    )
+
+    if (showBatch) AlertDialog(
+        onDismissRequest = { if (!busy) showBatch = false }, containerColor = SurfaceDark,
+        title = { Text("إضافة دفعة مخزون", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedProduct?.name ?: "اختر المنتج", color = TextMain) }
+                    DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
+                        products.forEach { product -> DropdownMenuItem(text = { Text(product.name) }, onClick = { selectedProduct = product; productMenu = false }) }
+                    }
+                }
+                OutlinedTextField(value = batchLabel, onValueChange = { batchLabel = it }, label = { Text("رقم / وصف الدفعة") })
+                OutlinedTextField(value = batchQuantity, onValueChange = { batchQuantity = it.filter(Char::isDigit) }, label = { Text("عدد الكروت") })
+                OutlinedTextField(value = batchCost, onValueChange = { batchCost = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("تكلفة الكرت الواحد") })
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy && selectedProduct != null && batchLabel.isNotBlank() && (batchQuantity.toIntOrNull() ?: 0) > 0, onClick = {
+            val product = selectedProduct ?: return@TextButton
+            val cost = if (batchCost == "0") 0L else toMinor(batchCost, product.currencyCode) ?: -1L
+            if (cost < 0) { error = "أدخل تكلفة صحيحة"; return@TextButton }
+            busy = true
+            scope.launch {
+                runCatching { api.createCardBatch(session, networkId, product.id, batchLabel, batchQuantity.toInt(), cost) }
+                    .onSuccess { showBatch = false; notice = "تم تسجيل دفعة المخزون."; refresh() }
+                    .onFailure { error = it.message ?: "تعذر تسجيل الدفعة" }
+                busy = false
+            }
+        }) { Text(if (busy) "جارٍ..." else "إضافة الدفعة", color = Cyan) } },
+        dismissButton = { TextButton(onClick = { showBatch = false }) { Text("إلغاء", color = TextSoft) } }
+    )
+
+    if (showDelivery) AlertDialog(
+        onDismissRequest = { if (!busy) showDelivery = false }, containerColor = SurfaceDark,
+        title = { Text("تسليم كروت إلى بقالة", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    OutlinedButton(onClick = { batchMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedBatch?.let { batches.firstOrNull { b -> b.id == it.id }?.label } ?: "اختر الدفعة", color = TextMain) }
+                    DropdownMenu(expanded = batchMenu, onDismissRequest = { batchMenu = false }) {
+                        batches.filter { it.quantityRemaining > 0 }.forEach { batch -> DropdownMenuItem(text = { Text(batch.label + " • متبقي " + batch.quantityRemaining) }, onClick = { selectedBatch = batch; batchMenu = false }) }
+                    }
+                }
+                Box {
+                    OutlinedButton(onClick = { storeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedStore?.name ?: "اختر البقالة", color = TextMain) }
+                    DropdownMenu(expanded = storeMenu, onDismissRequest = { storeMenu = false }) {
+                        stores.forEach { store -> DropdownMenuItem(text = { Text(store.name) }, onClick = { selectedStore = store; storeMenu = false }) }
+                    }
+                }
+                OutlinedTextField(value = deliveryQuantity, onValueChange = { deliveryQuantity = it.filter(Char::isDigit) }, label = { Text("الكمية") })
+                OutlinedTextField(value = deliveryNote, onValueChange = { deliveryNote = it }, label = { Text("ملاحظة (اختياري)") })
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy && selectedBatch != null && selectedStore != null && (deliveryQuantity.toIntOrNull() ?: 0) > 0, onClick = {
+            val batch = selectedBatch ?: return@TextButton
+            val store = selectedStore ?: return@TextButton
+            val quantity = deliveryQuantity.toIntOrNull() ?: 0
+            if (quantity > batch.quantityRemaining) { error = "الكمية أكبر من المتبقي في الدفعة"; return@TextButton }
+            busy = true
+            scope.launch {
+                runCatching { api.deliverCardsToStore(session, batch.id, store.id, quantity, deliveryNote) }
+                    .onSuccess { showDelivery = false; notice = "تم تسليم الكروت وتحديث مخزون البقالة."; refresh() }
+                    .onFailure { error = it.message ?: "تعذر تسليم الكروت" }
+                busy = false
+            }
+        }) { Text(if (busy) "جارٍ..." else "تأكيد التسليم", color = Cyan) } },
+        dismissButton = { TextButton(onClick = { showDelivery = false }) { Text("إلغاء", color = TextSoft) } }
+    )
 }
 
 @Composable
