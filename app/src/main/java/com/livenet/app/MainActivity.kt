@@ -134,9 +134,18 @@ private fun LiveNetApp() {
                     message = "الحساب مسجل، لكنه غير مرتبط بشبكة LIVE NET. يلزم اعتماد الإدارة وربط الحساب بالشبكة.",
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
+                access!!.profileRole == "store_user" && access!!.storeId != null && session != null -> StorePortalPage(
+                    modifier = Modifier.fillMaxSize(),
+                    session = session!!,
+                    storeId = access!!.storeId!!,
+                    storeName = access!!.storeName ?: "بقالتك",
+                    networkId = access!!.networkId!!,
+                    auth = auth,
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
                 access!!.memberRole != "admin" -> AccessStatusScreen(
                     title = "صلاحيات الحساب",
-                    message = "تم التحقق من عضويتك في الشبكة. واجهة هذا الدور ستظهر بعد استكمال وحدات المستخدمين والصلاحيات. لا يمكن استخدام أدوات الإدارة دون دور مدير الشبكة.",
+                    message = "تم التحقق من عضويتك في الشبكة. لا تتوفر لهذا الدور صلاحيات إدارة الشبكة.",
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
                 else -> Scaffold(
@@ -800,6 +809,125 @@ private fun OrderManagementPage(
             dismissButton = { TextButton(onClick = { actionOrder = null }) { Text("إلغاء") } }
         )
     }
+}
+
+@Composable
+private fun StorePortalPage(
+    modifier: Modifier,
+    session: com.livenet.app.data.LiveNetSession,
+    storeId: String,
+    storeName: String,
+    networkId: String,
+    auth: com.livenet.app.data.SupabaseAuthRepository,
+    onSignOut: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var orders by remember { mutableStateOf<List<com.livenet.app.data.LiveNetOrder>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var sending by remember { mutableStateOf(false) }
+    var showCreate by remember { mutableStateOf(false) }
+    var description by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            runCatching { auth.fetchStoreOrders(session, storeId) }
+                .onSuccess { orders = it; error = null }
+                .onFailure { error = it.message ?: "تعذر تحميل الطلبات" }
+            loading = false
+        }
+    }
+    LaunchedEffect(storeId) {
+        database.cacheStore(storeId, storeName, System.currentTimeMillis())
+        refresh()
+        schedulePeriodicSync(context.applicationContext, networkId)
+    }
+    DisposableEffect(database) { onDispose { database.close() } }
+
+    Column(modifier.background(Deep).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("LIVE NET  •  بوابة البقالة", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(storeName, color = TextMain, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                Text("إدارة طلباتك ومتابعة حالتها", color = TextSoft, fontSize = 11.sp)
+            }
+            IconButton(onClick = onSignOut) { Icon(Icons.Default.Logout, "تسجيل الخروج", tint = TextSoft) }
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = { description = ""; quantity = "1"; error = null; notice = null; showCreate = true },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Blue),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.AddShoppingCart, null)
+            Spacer(Modifier.width(8.dp))
+            Text("إنشاء طلب جديد", fontWeight = FontWeight.Bold)
+        }
+        notice?.let { Text(it, color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp)) }
+        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp)) }
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("سجل الطلبات", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        when {
+            loading && orders.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
+            orders.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { EmptyState("لا توجد طلبات حتى الآن", "أنشئ طلبك الأول من الزر أعلاه.") }
+            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(orders.size) { index ->
+                    val order = orders[index]
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(SurfaceDark).padding(13.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(order.description, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            val (label, tint) = when (order.status) {
+                                "APPROVED" -> "معتمد" to Green
+                                "REJECTED" -> "مرفوض" to Color(0xFFFF9B9B)
+                                else -> "قيد المراجعة" to Gold
+                            }
+                            Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("الكمية: ${order.quantity}", color = TextSoft, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                        if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+    if (showCreate) AlertDialog(
+        onDismissRequest = { if (!sending) showCreate = false },
+        containerColor = SurfaceDark,
+        title = { Text("طلب جديد", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = description, onValueChange = { description = it; error = null }, label = { Text("وصف الطلب") }, singleLine = false)
+                OutlinedTextField(value = quantity, onValueChange = { quantity = it.filter(Char::isDigit).take(6); error = null }, label = { Text("الكمية") }, singleLine = true)
+                Text("سيتم تسجيل الطلب بقيمة مبدئية صفر، وتُحدد القيمة من الإدارة عند الحاجة.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !sending && description.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0, onClick = {
+                sending = true
+                scope.launch {
+                    runCatching {
+                        database.createOrder(storeId, description.trim(), quantity.toInt(), 0L, System.currentTimeMillis())
+                        scheduleImmediateSync(context.applicationContext, networkId)
+                    }.onSuccess {
+                        showCreate = false
+                        notice = "تم حفظ الطلب وسيُرسل تلقائياً عند توفر الاتصال."
+                        refresh()
+                    }.onFailure { error = it.message ?: "تعذر حفظ الطلب" }
+                    sending = false
+                }
+            }) { Text(if (sending) "جارٍ الحفظ..." else "إرسال الطلب", color = Cyan) }
+        },
+        dismissButton = { TextButton(enabled = !sending, onClick = { showCreate = false }) { Text("إلغاء", color = TextSoft) } }
+    )
 }
 
 @Composable
