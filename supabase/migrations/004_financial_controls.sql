@@ -30,12 +30,15 @@ begin
   if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
   if p_source_account_id = p_destination_account_id then raise exception 'SAME_ACCOUNT_TRANSFER'; end if;
 
-  select * into v_source from public.financial_accounts
-  where id = p_source_account_id for update;
+  -- Lock both rows in a stable order to reduce deadlock risk for opposite transfers.
+  perform a.id from public.financial_accounts a
+  where a.id in (p_source_account_id,p_destination_account_id)
+  order by a.id for update;
+
+  select * into v_source from public.financial_accounts where id = p_source_account_id;
   if not found then raise exception 'SOURCE_ACCOUNT_NOT_FOUND'; end if;
 
-  select * into v_destination from public.financial_accounts
-  where id = p_destination_account_id for update;
+  select * into v_destination from public.financial_accounts where id = p_destination_account_id;
   if not found then raise exception 'DESTINATION_ACCOUNT_NOT_FOUND'; end if;
 
   v_network_id := v_source.network_id;
@@ -100,12 +103,13 @@ begin
   v_reverse_type := case v_original.entry_type
     when 'INCOME' then 'EXPENSE'
     when 'EXPENSE' then 'INCOME'
-    when 'TRANSFER_IN' then 'TRANSFER_OUT'
-    when 'TRANSFER_OUT' then 'TRANSFER_IN'
     when 'PERSONAL_CONTRIBUTION' then 'PERSONAL_WITHDRAWAL'
     when 'PERSONAL_WITHDRAWAL' then 'PERSONAL_CONTRIBUTION'
     else null
   end;
+  if v_original.entry_type in ('TRANSFER_IN','TRANSFER_OUT') then
+    raise exception 'TRANSFER_REQUIRES_PAIRED_REVERSAL';
+  end if;
   if v_reverse_type is null then raise exception 'ENTRY_CANNOT_BE_REVERSED'; end if;
 
   insert into public.financial_entries(
