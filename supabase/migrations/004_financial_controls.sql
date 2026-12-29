@@ -60,10 +60,6 @@ begin
     coalesce(p_description,'Account transfer'),v_out_id,'account_transfer',v_out_id,(select auth.uid())
   ) returning id into v_in_id;
 
-  update public.financial_entries
-  set reference_id = v_in_id
-  where id = v_out_id;
-
   insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
   values (v_network_id,(select auth.uid()),'FINANCIAL_TRANSFER_POSTED','financial_transfer',v_out_id,
           jsonb_build_object('destination_account_id',v_destination.id,'amount_minor',p_amount_minor,'counter_entry_id',v_in_id));
