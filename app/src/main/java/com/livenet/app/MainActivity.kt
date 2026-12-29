@@ -888,7 +888,7 @@ private fun UserManagementPage(
         scope.launch {
             loading = true
             runCatching {
-                pending = api.fetchPendingNetworkUsers(session)
+                pending = api.fetchPendingNetworkUsers(session, networkId)
                 members = api.fetchNetworkUsers(session, networkId)
             }.onFailure { error = it.message ?: "تعذر تحميل المستخدمين" }
             loading = false
