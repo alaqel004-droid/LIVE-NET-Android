@@ -146,6 +146,12 @@ private fun LiveNetApp() {
                     auth = auth,
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
+                access!!.memberRole == "viewer" && session != null -> ViewerPortalPage(
+                    modifier = Modifier.fillMaxSize(),
+                    session = session!!,
+                    networkId = access!!.networkId!!,
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
                 access!!.memberRole == "operator" && session != null -> OperatorPortalPage(
                     modifier = Modifier.fillMaxSize(),
                     session = session!!,
@@ -179,6 +185,58 @@ private fun LiveNetApp() {
                 ) { padding ->
                     if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
                     else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh") { page = it }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerPortalPage(
+    modifier: Modifier,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String,
+    onSignOut: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var orders by remember { mutableStateOf<List<com.livenet.app.data.LiveNetOrder>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun refresh() {
+        scope.launch {
+            loading = true
+            runCatching { api.fetchNetworkOrders(session, networkId) }
+                .onSuccess { orders = it; error = null }
+                .onFailure { error = it.message ?: "تعذر تحميل ملخص الطلبات" }
+            loading = false
+        }
+    }
+    LaunchedEffect(networkId) { refresh() }
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("LIVE NET • حساب المشاهدة", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("ملخص طلبات البقالات", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+            IconButton(onClick = onSignOut) { Icon(Icons.Default.Logout, "تسجيل الخروج", tint = TextSoft) }
+        }
+        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp, modifier = Modifier.padding(12.dp)) }
+        when {
+            loading && orders.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
+            orders.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("لا توجد طلبات", "ستظهر ملخصات الطلبات عند تسجيلها.") }
+            else -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(orders.size) { index ->
+                    val order = orders[index]
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(order.storeName, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(order.description + " • " + order.quantity, color = TextSoft, fontSize = 9.sp)
+                        }
+                        Text(when (order.status) { "APPROVED" -> "معتمد"; "REJECTED" -> "مرفوض"; else -> "قيد المراجعة" }, color = when (order.status) { "APPROVED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 9.sp)
+                    }
                 }
             }
         }
