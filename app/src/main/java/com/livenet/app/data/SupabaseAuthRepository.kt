@@ -108,6 +108,10 @@ data class LiveNetStore(
     val archived: Boolean
 )
 
+data class LiveNetFinancialSummary(
+    val currencyCode: String, val totalBalanceMinor: Long, val incomeMinor: Long,
+    val expenseMinor: Long, val netProfitMinor: Long, val maintenanceBalanceMinor: Long
+)
 data class LiveNetMaintenanceAllocation(
     val id: String, val periodStart: String, val periodEnd: String,
     val profitMinor: Long, val percent: String, val amountMinor: Long,
@@ -322,6 +326,23 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_store_name", storeName.trim())
         .put("p_contact_name", contactName.trim())
         .put("p_phone", phone.trim()))
+
+    suspend fun fetchFinancialSummary(
+        session: LiveNetSession,
+        networkId: String,
+        periodStart: String,
+        periodEnd: String
+    ): LiveNetFinancialSummary {
+        val row = callRpc("get_financial_summary", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_period_start", periodStart)
+            .put("p_period_end", periodEnd))
+        return LiveNetFinancialSummary(
+            row.optString("currency_code"), row.optLong("total_balance_minor"),
+            row.optLong("income_minor"), row.optLong("expense_minor"),
+            row.optLong("net_profit_minor"), row.optLong("maintenance_fund_balance_minor")
+        )
+    }
 
     suspend fun fetchMaintenanceAllocations(session: LiveNetSession, networkId: String): List<LiveNetMaintenanceAllocation> = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/maintenance_fund_allocations?network_id=eq.$networkId&select=id,period_start,period_end,profit_minor,allocation_percent,amount_minor,created_at&order=created_at.desc&limit=24", session.accessToken)
