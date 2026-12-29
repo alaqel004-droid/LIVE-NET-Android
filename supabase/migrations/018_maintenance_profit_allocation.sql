@@ -54,8 +54,9 @@ begin
     raise exception 'INVALID_ALLOCATION_PERIOD';
   end if;
 
+  -- Serialize all allocation attempts for a network so overlapping ranges cannot race.
   perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended(p_network_id::text || ':' || p_period_start::text || ':' || p_period_end::text, 0)
+    pg_catalog.hashtextextended(p_network_id::text || ':maintenance-allocation', 0)
   );
 
   select maintenance_fund_percent into v_percent
@@ -69,12 +70,16 @@ begin
   where id = p_network_id and is_active;
   if not found then raise exception 'NETWORK_NOT_ACTIVE'; end if;
 
+  if p_period_end >= (now() at time zone v_timezone)::date then
+    raise exception 'MAINTENANCE_PERIOD_NOT_CLOSED';
+  end if;
+
   if exists (
     select 1 from public.maintenance_fund_allocations
     where network_id = p_network_id
-      and period_start = p_period_start
-      and period_end = p_period_end
-  ) then raise exception 'MAINTENANCE_PERIOD_ALREADY_ALLOCATED'; end if;
+      and period_start <= p_period_end
+      and period_end >= p_period_start
+  ) then raise exception 'MAINTENANCE_PERIOD_OVERLAPS_EXISTING_ALLOCATION'; end if;
 
   select * into v_source
   from public.financial_accounts
