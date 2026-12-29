@@ -134,6 +134,11 @@ private fun LiveNetApp() {
                     message = "الحساب مسجل، لكنه غير مرتبط بشبكة LIVE NET. يلزم اعتماد الإدارة وربط الحساب بالشبكة.",
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
+                access!!.memberRole != "admin" -> AccessStatusScreen(
+                    title = "صلاحيات الحساب",
+                    message = "تم التحقق من عضويتك في الشبكة. واجهة هذا الدور ستظهر بعد استكمال وحدات المستخدمين والصلاحيات. لا يمكن استخدام أدوات الإدارة دون دور مدير الشبكة.",
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
+                )
                 else -> Scaffold(
                     containerColor = Deep,
                     bottomBar = {
