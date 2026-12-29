@@ -159,6 +159,18 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun signUp(email: String, password: String, fullName: String): LiveNetSession? = withContext(Dispatchers.IO) {
+        require(email.isNotBlank() && password.length >= 8) { "أدخل بريداً صحيحاً وكلمة مرور من 8 أحرف على الأقل" }
+        val result = post(
+            "auth/v1/signup",
+            JSONObject().put("email", email.trim())
+                .put("password", password)
+                .put("data", JSONObject().put("full_name", fullName.trim()))
+        )
+        if (!result.has("access_token") || !result.has("refresh_token")) return@withContext null
+        parseSession(result).also { sessions.save(it) }
+    }
+
     suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
         require(email.isNotBlank() && password.isNotBlank()) { "أدخل البريد الإلكتروني وكلمة المرور" }
         val body = JSONObject().put("email", email.trim()).put("password", password)
