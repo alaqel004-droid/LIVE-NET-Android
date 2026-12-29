@@ -260,7 +260,7 @@ private fun PendingAccountScreen(
                     sending = true
                     scope.launch {
                         runCatching { auth.submitStoreApplication(session, selectedNetwork.id, storeName, contactName, phone) }
-                            .onSuccess { application = com.livenet.app.data.LiveNetStoreApplication("PENDING", storeName.trim(), "") }
+                            .onSuccess { application = com.livenet.app.data.LiveNetStoreApplication("", session.userId, "PENDING", storeName.trim(), contactName.trim(), phone.trim(), "", "") }
                             .onFailure { error = it.message ?: "تعذر إرسال الطلب" }
                         sending = false
                     }
@@ -1040,10 +1040,17 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
     var error by remember { mutableStateOf<String?>(null) }
     var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount()) }
     var cloudLoading by remember { mutableStateOf(true) }
+    var applications by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreApplication>>(emptyList()) }
+    var reviewingId by remember { mutableStateOf<String?>(null) }
+    var rejectingApplication by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreApplication?>(null) }
+    var rejectionReason by remember { mutableStateOf("") }
+    var applicationError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
 
     LaunchedEffect(networkId, session.userId) {
         cloudLoading = true
-        runCatching { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext).fetchNetworkStores(session, networkId) }
+        runCatching { api.fetchNetworkStores(session, networkId) }
             .onSuccess { remote ->
                 remote.forEach { store ->
                     database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
@@ -1051,6 +1058,9 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                 stores = database.listActiveStores()
             }
             .onFailure { error = it.message ?: "تعذر تحديث البقالات من الخادم" }
+        runCatching { api.fetchNetworkStoreApplications(session, networkId) }
+            .onSuccess { applications = it }
+            .onFailure { applicationError = it.message ?: "تعذر تحميل طلبات الانضمام" }
         cloudLoading = false
     }
 
@@ -1068,6 +1078,49 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     Spacer(Modifier.height(8.dp))
                     Text("البقالات المسجلة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text("قاعدة بيانات محلية موحدة مع سجل انتظار المزامنة", color = TextSoft, fontSize = 11.sp)
+                }
+            }
+            item {
+                SectionTitle("طلبات الانضمام", "طلبات البقالات الجديدة بانتظار اعتماد الإدارة")
+            }
+            applicationError?.let { message ->
+                item { Text(message, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+            if (applications.isEmpty()) {
+                item { EmptyState("لا توجد طلبات انضمام معلّقة", "ستظهر هنا طلبات البقالات الجديدة.") }
+            } else items(applications.size) { index ->
+                val application = applications[index]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceDark).padding(13.dp)) {
+                    Text(application.storeName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("المسؤول: ${application.contactName.ifBlank { "غير محدد" }}", color = TextSoft, fontSize = 10.sp)
+                    Text("التواصل: ${application.phone.ifBlank { "غير محدد" }}", color = TextSoft, fontSize = 10.sp)
+                    Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                reviewingId = application.id
+                                scope.launch {
+                                    runCatching { api.reviewStoreApplication(session, application.id, true, "") }
+                                        .onSuccess {
+                                            applications = api.fetchNetworkStoreApplications(session, networkId)
+                                            api.fetchNetworkStores(session, networkId).forEach { store ->
+                                                database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
+                                            }
+                                            stores = database.listActiveStores()
+                                        }
+                                        .onFailure { applicationError = it.message ?: "تعذر اعتماد الطلب" }
+                                    reviewingId = null
+                                }
+                            },
+                            enabled = reviewingId == null,
+                            colors = ButtonDefaults.buttonColors(containerColor = Green),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (reviewingId == application.id) "جارٍ..." else "اعتماد", color = Deep) }
+                        OutlinedButton(
+                            onClick = { rejectingApplication = application; rejectionReason = ""; applicationError = null },
+                            enabled = reviewingId == null,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("رفض", color = Color(0xFFFFA3A3)) }
+                    }
                 }
             }
             item {
@@ -1111,6 +1164,43 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                 }
             }
         }
+    }
+    rejectingApplication?.let { application ->
+        AlertDialog(
+            onDismissRequest = { if (reviewingId == null) rejectingApplication = null },
+            containerColor = SurfaceDark,
+            title = { Text("رفض طلب البقالة", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(application.storeName, color = TextSoft, fontSize = 11.sp)
+                    OutlinedTextField(
+                        value = rejectionReason,
+                        onValueChange = { rejectionReason = it },
+                        label = { Text("سبب الرفض (مطلوب)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    applicationError?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = rejectionReason.isNotBlank() && reviewingId == null,
+                    onClick = {
+                        reviewingId = application.id
+                        scope.launch {
+                            runCatching { api.reviewStoreApplication(session, application.id, false, rejectionReason.trim()) }
+                                .onSuccess {
+                                    applications = api.fetchNetworkStoreApplications(session, networkId)
+                                    rejectingApplication = null
+                                }
+                                .onFailure { applicationError = it.message ?: "تعذر رفض الطلب" }
+                            reviewingId = null
+                        }
+                    }
+                ) { Text("تأكيد الرفض", color = Color(0xFFFFA3A3)) }
+            },
+            dismissButton = { TextButton(onClick = { rejectingApplication = null }) { Text("إلغاء", color = TextSoft) } }
+        )
     }
     if (showAdd) AlertDialog(
         onDismissRequest = { showAdd = false }, containerColor = SurfaceDark,
