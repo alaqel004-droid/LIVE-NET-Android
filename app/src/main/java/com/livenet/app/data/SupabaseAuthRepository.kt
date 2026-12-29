@@ -454,7 +454,7 @@ class SupabaseAuthRepository(context: Context) {
         paymentMethod: String,
         transferReference: String,
         note: String
-    ) = callRpc("submit_payment_receipt", session, JSONObject()
+    ) = callRpc("submit_payment_receipt_idempotent", session, JSONObject()
         .put("p_store_id", storeId)
         .put("p_receipt_number", receiptNumber.trim())
         .put("p_amount_minor", amountMinor)
