@@ -604,7 +604,7 @@ private fun Dashboard(
                 }
             }
         }
-        item { FinanceHero(go, summary?.let { money(it.totalBalanceMinor) } ?: if (summaryLoading) "جارٍ التحميل…" else "—", summary?.let { money(it.incomeMinor) } ?: "—", summary?.let { money(it.expenseMinor) } ?: "—", summary?.let { money(it.netProfitMinor) } ?: "—") }
+        item { FinanceHero(go, summary?.let { money(it.totalBalanceMinor) } ?: if (summaryLoading) "جارٍ التحميل…" else "—", summary?.let { money(it.incomeMinor) } ?: "—", summary?.let { money(it.expenseMinor) } ?: "—", summary?.let { money(it.netProfitMinor) } ?: "—", summary?.let { money(it.maintenanceBalanceMinor) } ?: "—") }
         summaryError?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
         item { SectionTitle("مؤشرات الأداء", "ملخص الفترة الحالية حتى اليوم") }
         item {
@@ -658,7 +658,7 @@ private fun Header() {
 }
 
 @Composable
-private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, expense: String, net: String) {
+private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, expense: String, net: String, maintenance: String) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF216BD0), Color(0xFF123A69), Color(0xFF0E2B50))))
@@ -681,6 +681,7 @@ private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, e
             HeroValue("الإيرادات", income, Modifier.weight(1f))
             HeroValue("المصروفات", expense, Modifier.weight(1f))
             HeroValue("صافي الربح", net, Modifier.weight(1f))
+            HeroValue("مخصص الصيانة", maintenance, Modifier.weight(1f))
         }
     }
 }
