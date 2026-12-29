@@ -115,6 +115,10 @@ data class LiveNetMaintenanceAllocation(
 )
 data class LiveNetNetworkSettings(val maintenanceFundPercent: String)
 
+data class LiveNetNetworkUser(
+    val userId: String, val fullName: String, val phone: String,
+    val role: String, val isActive: Boolean, val createdAt: String
+)
 data class LiveNetNetworkMember(val userId: String, val fullName: String, val role: String)
 
 data class LiveNetPaymentReceipt(
@@ -352,6 +356,42 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_account_id", accountId)
             .put("p_amount_minor", amountMinor)
             .put("p_description", description.trim()))
+
+    suspend fun fetchPendingNetworkUsers(session: LiveNetSession): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/user_profiles?role=eq.pending&is_active=eq.true&select=user_id,full_name,phone,role,is_active,created_at&order=created_at.asc", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetNetworkUser(row.getString("user_id"), row.optString("full_name"),
+                    row.optString("phone"), row.optString("role"), row.optBoolean("is_active"), row.optString("created_at")))
+            }
+        }
+    }
+
+    suspend fun fetchNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
+        val rows = get("rest/v1/network_members?network_id=eq.$networkId&select=user_id,member_role,user_profiles(full_name,phone,is_active,created_at)&order=created_at.asc", session.accessToken)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val profile = row.optJSONObject("user_profiles")
+                add(LiveNetNetworkUser(row.getString("user_id"), profile?.optString("full_name").orEmpty(),
+                    profile?.optString("phone").orEmpty(), row.optString("member_role"),
+                    profile?.optBoolean("is_active") ?: false, profile?.optString("created_at").orEmpty()))
+            }
+        }
+    }
+
+    suspend fun approveNetworkUser(session: LiveNetSession, networkId: String, userId: String, role: String) =
+        callRpc("approve_network_user", session, JSONObject()
+            .put("p_network_id", networkId).put("p_user_id", userId).put("p_member_role", role))
+
+    suspend fun updateNetworkUserRole(session: LiveNetSession, networkId: String, userId: String, role: String) =
+        callRpc("update_network_user_role", session, JSONObject()
+            .put("p_network_id", networkId).put("p_user_id", userId).put("p_member_role", role))
+
+    suspend fun deactivateNetworkUser(session: LiveNetSession, networkId: String, userId: String, reason: String) =
+        callRpc("deactivate_network_user", session, JSONObject()
+            .put("p_network_id", networkId).put("p_user_id", userId).put("p_reason", reason.trim()))
 
     suspend fun fetchNetworkMembers(session: LiveNetSession, networkId: String): List<LiveNetNetworkMember> = withContext(Dispatchers.IO) {
         val rows = get(
