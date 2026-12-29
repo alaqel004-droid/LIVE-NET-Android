@@ -98,11 +98,17 @@ class LiveNetLocalDatabase(context: Context) :
             if (archived) put("archived_at", now) else putNull("archived_at")
         }
         inTransaction { db ->
-            val changed = db.update("stores", values, "id=?", arrayOf(storeId))
-            if (changed == 0) {
-                values.put("id", storeId)
-                values.put("created_at", now)
-                db.insertOrThrow("stores", null, values)
+            val hasPendingLocalChange = db.rawQuery(
+                "SELECT 1 FROM sync_outbox WHERE entity_type='store' AND entity_id=? LIMIT 1",
+                arrayOf(storeId)
+            ).use { it.moveToFirst() }
+            if (!hasPendingLocalChange) {
+                val changed = db.update("stores", values, "id=?", arrayOf(storeId))
+                if (changed == 0) {
+                    values.put("id", storeId)
+                    values.put("created_at", now)
+                    db.insertOrThrow("stores", null, values)
+                }
             }
         }
     }
