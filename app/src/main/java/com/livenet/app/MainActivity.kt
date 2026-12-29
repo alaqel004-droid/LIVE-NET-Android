@@ -391,19 +391,17 @@ private fun ModulePage(page: String, modifier: Modifier, back: (String) -> Unit)
 @Composable
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("livenet_local", android.content.Context.MODE_PRIVATE) }
-    var stores by remember {
-        mutableStateOf(runCatching {
-            val array = org.json.JSONArray(prefs.getString("stores", "[]") ?: "[]")
-            List(array.length()) { i ->
-                val item = array.getJSONObject(i)
-                StoreRecord(item.optString("name"), item.optString("phone"))
-            }
-        }.getOrDefault(emptyList()))
-    }
+    val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
+    var stores by remember { mutableStateOf(database.listActiveStores()) }
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var contactName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount()) }
+
+    DisposableEffect(database) { onDispose { database.close() } }
+
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
@@ -415,16 +413,16 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
                     Text("LIVE NET  •  إدارة نقاط البيع", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     Text("البقالات المسجلة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("إضافة محلية محفوظة على هذا الجهاز", color = TextSoft, fontSize = 11.sp)
+                    Text("قاعدة بيانات محلية موحدة مع سجل انتظار المزامنة", color = TextSoft, fontSize = 11.sp)
                 }
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("قائمة البقالات", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("العدد المسجل: ${stores.size}", color = TextSoft, fontSize = 10.sp)
+                        Text("العدد النشط: ${stores.size}", color = TextSoft, fontSize = 10.sp)
                     }
-                    Button(onClick = { name = ""; phone = ""; showAdd = true }, colors = ButtonDefaults.buttonColors(containerColor = Blue), shape = RoundedCornerShape(13.dp)) {
+                    Button(onClick = { name = ""; contactName = ""; phone = ""; error = null; showAdd = true }, colors = ButtonDefaults.buttonColors(containerColor = Blue), shape = RoundedCornerShape(13.dp)) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("إضافة بقالة")
@@ -442,37 +440,47 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit) {
                         Text(if (store.phone.isBlank()) "لا يوجد رقم اتصال" else store.phone, color = TextSoft, fontSize = 10.sp)
                     }
                     IconButton(onClick = {
-                        stores = stores.filterIndexed { i, _ -> i != index }
-                        val array = org.json.JSONArray()
-                        stores.forEach { s -> array.put(org.json.JSONObject().put("name", s.name).put("phone", s.phone)) }
-                        prefs.edit().putString("stores", array.toString()).apply()
-                    }) { Icon(Icons.Default.DeleteOutline, "حذف", tint = Color(0xFFE88B8B)) }
+                        if (database.archiveStore(store.id, System.currentTimeMillis())) {
+                            stores = database.listActiveStores()
+                            pendingCount = database.pendingSyncCount()
+                        }
+                    }) { Icon(Icons.Default.Archive, "أرشفة البقالة", tint = Gold) }
                 }
             }
-            item { Text("تنبيه: تُحفظ القائمة محلياً على هذا الجهاز فقط حالياً، ولم تُربط بالمزامنة السحابية بعد.", color = Gold, fontSize = 10.sp) }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF103B3A)).padding(12.dp)) {
+                    Text("حفظ محلي آمن", color = Color(0xFFB9F0DF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("عمليات بانتظار المزامنة: $pendingCount", color = Color(0xFFB9F0DF), fontSize = 10.sp)
+                    Text("تُحفظ التغييرات في قاعدة البيانات وسجل الانتظار. لم يتم تفعيل الإرسال إلى Supabase بعد.", color = TextSoft, fontSize = 10.sp)
+                }
+            }
         }
     }
     if (showAdd) AlertDialog(
         onDismissRequest = { showAdd = false }, containerColor = SurfaceDark,
         title = { Text("إضافة بقالة", color = TextMain, fontWeight = FontWeight.Bold) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم البقالة") }, singleLine = true)
+            OutlinedTextField(value = name, onValueChange = { name = it; error = null }, label = { Text("اسم البقالة") }, singleLine = true)
+            OutlinedTextField(value = contactName, onValueChange = { contactName = it }, label = { Text("اسم المسؤول (اختياري)") }, singleLine = true)
             OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم التواصل (اختياري)") }, singleLine = true)
+            error?.let { Text(it, color = Color(0xFFFF9A9A), fontSize = 11.sp) }
         } },
         confirmButton = { TextButton(onClick = {
-            if (name.isNotBlank()) {
-                stores = stores + StoreRecord(name.trim(), phone.trim())
-                val array = org.json.JSONArray()
-                stores.forEach { s -> array.put(org.json.JSONObject().put("name", s.name).put("phone", s.phone)) }
-                prefs.edit().putString("stores", array.toString()).apply()
-                showAdd = false
+            if (name.isBlank()) {
+                error = "يرجى إدخال اسم البقالة"
+            } else {
+                runCatching {
+                    database.createStore(name, contactName, phone, System.currentTimeMillis())
+                }.onSuccess {
+                    stores = database.listActiveStores()
+                    pendingCount = database.pendingSyncCount()
+                    showAdd = false
+                }.onFailure { error = it.message ?: "تعذر حفظ البقالة" }
             }
         }) { Text("حفظ", color = Cyan) } },
         dismissButton = { TextButton(onClick = { showAdd = false }) { Text("إلغاء", color = TextSoft) } }
     )
 }
-
-private data class StoreRecord(val name: String, val phone: String)
 
 @Composable
 private fun DataSummaryRow(title: String, value: String, note: String, icon: ImageVector) {
