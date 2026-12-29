@@ -23,7 +23,7 @@ grant execute on function public.is_network_operator(uuid) to authenticated;
 
 drop policy if exists stores_read_authorized on public.stores;
 create policy stores_read_authorized on public.stores for select to authenticated
-using (public.is_network_operator(network_id) or public.is_store_member(id));
+using (public.is_network_member(network_id) or public.is_store_member(id));
 
 drop policy if exists orders_read_authorized on public.orders;
 create policy orders_read_authorized on public.orders for select to authenticated
