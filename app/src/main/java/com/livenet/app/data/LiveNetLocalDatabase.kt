@@ -87,6 +87,41 @@ class LiveNetLocalDatabase(context: Context) :
         return id
     }
 
+    data class StoreSummary(val id: String, val name: String, val contactName: String, val phone: String, val createdAt: Long)
+
+    /** Active stores are read from the same durable database used by the sync outbox. */
+    fun listActiveStores(): List<StoreSummary> {
+        val result = mutableListOf<StoreSummary>()
+        readableDatabase.rawQuery(
+            "SELECT id, name, contact_name, phone, created_at FROM stores WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE, created_at",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += StoreSummary(
+                    cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                    cursor.getString(3), cursor.getLong(4)
+                )
+            }
+        }
+        return result
+    }
+
+    /** Archive rather than delete, preserving history and queuing a cloud change. */
+    fun archiveStore(storeId: String, now: Long): Boolean {
+        var changed = 0
+        inTransaction { db ->
+            changed = db.update(
+                "stores", ContentValues().apply { put("archived_at", now) },
+                "id=? AND archived_at IS NULL", arrayOf(storeId)
+            )
+            if (changed == 1) {
+                val payload = JSONObject().put("id", storeId).put("archived_at", now).toString()
+                enqueue(db, "store", storeId, "UPSERT", payload, now)
+            }
+        }
+        return changed == 1
+    }
+
     fun createOrder(storeId: String, description: String, quantity: Int, totalMinor: Long, now: Long): String {
         require(description.isNotBlank() && quantity > 0 && totalMinor >= 0)
         val id = UUID.randomUUID().toString()
