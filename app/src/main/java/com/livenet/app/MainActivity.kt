@@ -1265,11 +1265,13 @@ private fun FinancePage(
     var periodStart by remember {
         val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone))
         cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.add(java.util.Calendar.MONTH, -1)
         mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time))
     }
     var periodEnd by remember {
         val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone))
-        cal.set(java.util.Calendar.DAY_OF_MONTH, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+        cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -1)
         mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time))
     }
     var reviewReceipt by remember { mutableStateOf<com.livenet.app.data.LiveNetPaymentReceipt?>(null) }
