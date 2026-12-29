@@ -127,6 +127,38 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun bootstrapFirstNetwork(
+        session: LiveNetSession,
+        networkName: String,
+        currencyCode: String,
+        timezone: String
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(networkName.trim().length >= 2) { "أدخل اسم الشبكة" }
+        require(currencyCode.trim().matches(Regex("[A-Za-z]{3}"))) { "أدخل رمز عملة صحيحاً من ثلاثة أحرف" }
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/bootstrap_first_network")
+            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Authorization", "Bearer " + session.accessToken)
+            .addHeader("Content-Type", "application/json")
+            .post(JSONObject()
+                .put("p_network_name", networkName.trim())
+                .put("p_currency_code", currencyCode.trim().uppercase())
+                .put("p_timezone", timezone.trim())
+                .toString().toRequestBody(jsonType))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = runCatching {
+                    val error = JSONObject(raw)
+                    error.optString("message").ifBlank { error.optString("details") }
+                }.getOrNull().orEmpty()
+                throw IllegalStateException(message.ifBlank { "تعذر تهيئة الشبكة (HTTP ${response.code})" })
+            }
+            JSONObject(raw)
+        }
+    }
+
     suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
         require(email.isNotBlank() && password.isNotBlank()) { "أدخل البريد الإلكتروني وكلمة المرور" }
         val body = JSONObject().put("email", email.trim()).put("password", password)
