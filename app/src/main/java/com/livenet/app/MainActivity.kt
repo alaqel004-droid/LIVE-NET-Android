@@ -1041,6 +1041,7 @@ private fun FinancePage(
     var selectedAccount by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
     var amountText by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var clientEntryId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var accountKey by remember { mutableStateOf("") }
     var accountName by remember { mutableStateOf("") }
     var maintenancePercent by remember { mutableStateOf("0") }
@@ -1132,7 +1133,7 @@ private fun FinancePage(
                     Button(onClick = { accountKey = ""; accountName = ""; accountType = "cashbox"; accountOwner = null; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                         Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إنشاء حساب")
                     }
-                    OutlinedButton(onClick = { amountText = ""; description = ""; entryType = if (selectedAccount?.type == "personal") "PERSONAL_CONTRIBUTION" else "INCOME"; showEntry = true; error = null }, modifier = Modifier.weight(1f), enabled = accounts.any { it.isActive }) {
+                    OutlinedButton(onClick = { amountText = ""; description = ""; clientEntryId = java.util.UUID.randomUUID().toString(); entryType = if (selectedAccount?.type == "personal") "PERSONAL_CONTRIBUTION" else "INCOME"; showEntry = true; error = null }, modifier = Modifier.weight(1f), enabled = accounts.any { it.isActive }) {
                         Icon(Icons.Default.PostAdd, null); Spacer(Modifier.width(5.dp)); Text("قيد مالي")
                     }
                 }
@@ -1571,7 +1572,7 @@ private fun FinancePage(
                 busy = true
                 scope.launch {
                     runCatching {
-                        api.postFinancialEntry(session, account.id, entryType, amountMinor, description, java.util.UUID.randomUUID().toString())
+                        api.postFinancialEntry(session, account.id, entryType, amountMinor, description, clientEntryId)
                     }.onSuccess {
                         showEntry = false
                         notice = "تم تسجيل القيد المالي."
