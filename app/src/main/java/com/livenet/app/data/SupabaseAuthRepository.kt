@@ -471,14 +471,16 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_network_id", networkId).put("p_product_id", productId).put("p_batch_label", label.trim())
             .put("p_quantity", quantity).put("p_unit_cost_minor", unitCostMinor))
 
-    suspend fun deliverCardsToStore(session: LiveNetSession, batchId: String, storeId: String, quantity: Int, note: String) =
-        callRpc("deliver_cards_to_store", session, JSONObject()
-            .put("p_batch_id", batchId).put("p_store_id", storeId).put("p_quantity", quantity).put("p_note", note.trim()))
+    suspend fun deliverCardsToStore(session: LiveNetSession, batchId: String, storeId: String, quantity: Int, note: String, clientDeliveryId: String) =
+        callRpc("deliver_cards_to_store_idempotent", session, JSONObject()
+            .put("p_batch_id", batchId).put("p_store_id", storeId).put("p_quantity", quantity)
+            .put("p_note", note.trim()).put("p_client_delivery_id", clientDeliveryId))
 
-    suspend fun recordStoreCardSale(session: LiveNetSession, storeId: String, productId: String, quantity: Int, unitPriceMinor: Long) =
-        callRpc("record_store_card_sale", session, JSONObject()
+    suspend fun recordStoreCardSale(session: LiveNetSession, storeId: String, productId: String, quantity: Int, unitPriceMinor: Long, clientSaleId: String) =
+        callRpc("record_store_card_sale_idempotent", session, JSONObject()
             .put("p_store_id", storeId).put("p_product_id", productId)
-            .put("p_quantity", quantity).put("p_unit_price_minor", unitPriceMinor))
+            .put("p_quantity", quantity).put("p_unit_price_minor", unitPriceMinor)
+            .put("p_client_sale_id", clientSaleId))
 
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
