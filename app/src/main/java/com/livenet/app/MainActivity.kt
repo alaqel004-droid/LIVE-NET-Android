@@ -157,7 +157,7 @@ private fun LiveNetApp() {
                         NavigationBar(containerColor = Color(0xFF0B203B), contentColor = TextSoft) {
                             navItems.forEach { item ->
                                 NavigationBarItem(
-                                    selected = page == item.id || (page in listOf("cards", "orders") && item.id == "stores") || (page in listOf("devices", "reports", "settings") && item.id == "more"),
+                                    selected = page == item.id || (page in listOf("cards", "orders") && item.id == "stores") || (page in listOf("devices", "reports", "settings", "users") && item.id == "more"),
                                     onClick = { page = item.id },
                                     icon = { Icon(item.icon, null, Modifier.size(21.dp)) },
                                     label = { Text(item.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
@@ -679,6 +679,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         "devices" -> "الأجهزة والشبكة"
         "reports" -> "التقارير والتحليلات"
         "settings" -> "الإعدادات"
+        "users" -> "المستخدمون والصلاحيات"
         else -> "المزيد"
     }
     if (page == "stores") {
@@ -695,6 +696,10 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
     }
     if (page == "cards") {
         CardManagementPage(modifier, back, session, networkId, currencyCode)
+        return
+    }
+    if (page == "users") {
+        UserManagementPage(modifier, back, session, networkId)
         return
     }
     Column(modifier.background(Deep)) {
@@ -766,7 +771,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                 "settings" -> {
                     item { SectionTitle("إعدادات النظام", "خيارات التحكم والتهيئة") }
                     item { ModuleRow("هوية التطبيق", "الاسم والشعار والمظهر", Icons.Default.Palette) { } }
-                    item { ModuleRow("المستخدمون والصلاحيات", "إدارة الوصول حسب الدور", Icons.Default.AdminPanelSettings) { } }
+                    item { ModuleRow("المستخدمون والصلاحيات", "اعتماد المستخدمين وتحديد الأدوار", Icons.Default.AdminPanelSettings) { back("users") } }
                     item { ModuleRow("الأمان والأجهزة", "قفل التطبيق وسجل الدخول", Icons.Default.Security) { } }
                     item { ModuleRow("المزامنة والنسخ الاحتياطي", "حالة الاتصال ومزامنة البيانات", Icons.Default.CloudSync) { } }
                     item { EmptyState("الإعدادات التفصيلية قيد الإعداد", "لن يتم تفعيل خيار قبل ربطه بوظيفته الفعلية.") }
@@ -774,6 +779,136 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                 else -> item { EmptyState("القسم قيد الإعداد", "لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.") }
             }
         }
+    }
+}
+
+@Composable
+private fun UserManagementPage(
+    modifier: Modifier,
+    back: (String) -> Unit,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<List<com.livenet.app.data.LiveNetNetworkUser>>(emptyList()) }
+    var members by remember { mutableStateOf<List<com.livenet.app.data.LiveNetNetworkUser>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var deactivateUser by remember { mutableStateOf<com.livenet.app.data.LiveNetNetworkUser?>(null) }
+    var deactivateReason by remember { mutableStateOf("") }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            runCatching {
+                pending = api.fetchPendingNetworkUsers(session)
+                members = api.fetchNetworkUsers(session, networkId)
+            }.onFailure { error = it.message ?: "تعذر تحميل المستخدمين" }
+            loading = false
+        }
+    }
+    LaunchedEffect(networkId, session.userId) { refresh() }
+
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back("settings") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Text("المستخدمون والصلاحيات", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        if (loading && pending.isEmpty() && members.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(16.dp)) {
+                    Text("إدارة الوصول", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("اعتماد المستخدمين وتحديد صلاحياتهم", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("لا يُمنح أي حساب صلاحية إدارة الشبكة تلقائياً.", color = TextSoft, fontSize = 10.sp)
+                }
+            }
+            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
+            notice?.let { item { Text(it, color = Green, fontSize = 10.sp) } }
+            item { SectionTitle("حسابات بانتظار الاعتماد", "اختر دور المستخدم عند إضافته إلى هذه الشبكة") }
+            if (pending.isEmpty()) item { EmptyState("لا توجد حسابات معلّقة", "سيظهر هنا المستخدمون الجدد الذين لم يُمنحوا عضوية بعد.") }
+            else items(pending.size) { index ->
+                val user = pending[index]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp)) {
+                    Text(user.fullName.ifBlank { "مستخدم جديد" }, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 9.sp)
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Button(onClick = {
+                            busyId = user.userId
+                            scope.launch {
+                                runCatching { api.approveNetworkUser(session, networkId, user.userId, "operator") }
+                                    .onSuccess { notice = "تم اعتماد المستخدم كمشغّل."; refresh() }
+                                    .onFailure { error = it.message ?: "تعذر اعتماد المستخدم" }
+                                busyId = null
+                            }
+                        }, enabled = busyId == null, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                            Text(if (busyId == user.userId) "جارٍ..." else "اعتماد كمشغّل", fontSize = 10.sp)
+                        }
+                        OutlinedButton(onClick = {
+                            busyId = user.userId
+                            scope.launch {
+                                runCatching { api.approveNetworkUser(session, networkId, user.userId, "viewer") }
+                                    .onSuccess { notice = "تم اعتماد المستخدم كمشاهد."; refresh() }
+                                    .onFailure { error = it.message ?: "تعذر اعتماد المستخدم" }
+                                busyId = null
+                            }
+                        }, enabled = busyId == null, modifier = Modifier.weight(1f)) { Text("اعتماد كمشاهد", fontSize = 10.sp) }
+                    }
+                }
+            }
+            item { SectionTitle("أعضاء الشبكة", "الأدوار الحالية وحالة الوصول") }
+            if (members.isEmpty()) item { EmptyState("لا يوجد أعضاء إضافيون", "ستظهر هنا حسابات المستخدمين المعتمدين.") }
+            else items(members.size) { index ->
+                val user = members[index]
+                val roleLabel = when (user.role) { "admin" -> "مدير الشبكة"; "operator" -> "مشغّل"; "viewer" -> "مشاهد"; else -> user.role }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(user.fullName.ifBlank { "مستخدم" }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 9.sp)
+                        Text(roleLabel + if (user.isActive) " • نشط" else " • موقوف", color = if (user.isActive) Green else Color(0xFFFFA3A3), fontSize = 9.sp)
+                    }
+                    if (user.role != "admin" && user.isActive) {
+                        TextButton(onClick = { deactivateUser = user; deactivateReason = ""; error = null }) {
+                            Text("إيقاف", color = Color(0xFFFFA3A3), fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    deactivateUser?.let { user ->
+        AlertDialog(
+            onDismissRequest = { if (busyId == null) deactivateUser = null },
+            containerColor = SurfaceDark,
+            title = { Text("إيقاف حساب المستخدم", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(user.fullName, color = TextSoft, fontSize = 11.sp)
+                    OutlinedTextField(value = deactivateReason, onValueChange = { deactivateReason = it }, label = { Text("سبب الإيقاف (مطلوب)") })
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = busyId == null && deactivateReason.trim().length >= 3, onClick = {
+                    busyId = user.userId
+                    scope.launch {
+                        runCatching { api.deactivateNetworkUser(session, networkId, user.userId, deactivateReason) }
+                            .onSuccess { deactivateUser = null; notice = "تم إيقاف الحساب."; refresh() }
+                            .onFailure { error = it.message ?: "تعذر إيقاف الحساب" }
+                        busyId = null
+                    }
+                }) { Text(if (busyId == user.userId) "جارٍ..." else "تأكيد الإيقاف", color = Color(0xFFFFA3A3)) }
+            },
+            dismissButton = { TextButton(onClick = { deactivateUser = null }) { Text("إلغاء", color = TextSoft) } }
+        )
     }
 }
 
