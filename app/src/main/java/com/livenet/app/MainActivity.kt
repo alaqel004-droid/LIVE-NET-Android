@@ -59,6 +59,7 @@ private fun LiveNetApp() {
     var page by remember { mutableStateOf("home") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val auth = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val authScope = rememberCoroutineScope()
     var session by remember { mutableStateOf<com.livenet.app.data.LiveNetSession?>(null) }
     var access by remember { mutableStateOf<com.livenet.app.data.LiveNetAccess?>(null) }
     var checkingSession by remember { mutableStateOf(true) }
@@ -92,13 +93,13 @@ private fun LiveNetApp() {
                 accessError != null -> AccessStatusScreen(
                     title = "تعذر التحقق من الحساب",
                     message = accessError!!,
-                    onSignOut = { session = null; access = null; accessError = null; auth.signOut() }
+                    onSignOut = { session = null; access = null; accessError = null; authScope.launch { auth.signOut() } }
                 )
                 access == null || !access!!.isActive || access!!.networkId == null ||
                     access!!.profileRole == "pending" -> AccessStatusScreen(
                     title = if (access?.isActive == false) "الحساب غير مفعّل" else "الحساب بانتظار اعتماد الإدارة",
                     message = "تم تسجيل الدخول بنجاح، لكن لا توجد صلاحية تشغيلية مرتبطة بهذا الحساب حتى الآن. ستظهر وظائف النظام بعد اعتماد الحساب وربطه بالشبكة.",
-                    onSignOut = { session = null; access = null; auth.signOut() }
+                    onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
                 else -> Scaffold(
                     containerColor = Deep,
