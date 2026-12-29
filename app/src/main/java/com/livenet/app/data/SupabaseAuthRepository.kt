@@ -283,6 +283,20 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_contact_name", contactName.trim())
         .put("p_phone", phone.trim()))
 
+    suspend fun createFinancialAccount(
+        session: LiveNetSession,
+        networkId: String,
+        accountKey: String,
+        accountName: String,
+        accountType: String,
+        ownerUserId: String? = null
+    ) = callRpc("create_financial_account", session, JSONObject()
+        .put("p_network_id", networkId)
+        .put("p_account_key", accountKey.trim())
+        .put("p_account_name", accountName.trim())
+        .put("p_account_type", accountType)
+        .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
+
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
         val balanceRows = get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance_minor", session.accessToken)
