@@ -160,7 +160,7 @@ private fun LiveNetApp() {
                     }
                 ) { padding ->
                     if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
-                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!) { page = it }
+                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!) { page = it }
                 }
             }
         }
@@ -562,7 +562,7 @@ private fun SyncPanel() {
 }
 
 @Composable
-private fun ModulePage(page: String, modifier: Modifier, networkId: String, back: (String) -> Unit) {
+private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, back: (String) -> Unit) {
     val title = when (page) {
         "stores" -> "إدارة البقالات"
         "cards" -> "مبيعات الكروت"
@@ -578,7 +578,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, back
         return
     }
     if (page == "orders") {
-        OrderManagementPage(modifier, back)
+        OrderManagementPage(modifier, back, session, networkId)
         return
     }
     Column(modifier.background(Deep)) {
@@ -662,12 +662,35 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, back
 }
 
 @Composable
-private fun OrderManagementPage(modifier: Modifier, back: (String) -> Unit) {
+private fun OrderManagementPage(
+    modifier: Modifier,
+    back: (String) -> Unit,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
+    val auth = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("ALL") }
-    var orders by remember { mutableStateOf(database.listOrders()) }
-    DisposableEffect(database) { onDispose { database.close() } }
+    var orders by remember { mutableStateOf<List<com.livenet.app.data.LiveNetOrder>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var actionOrder by remember { mutableStateOf<com.livenet.app.data.LiveNetOrder?>(null) }
+    var rejectionReason by remember { mutableStateOf("") }
+    var busyOrderId by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        loading = true
+        error = null
+        scope.launch {
+            runCatching { auth.fetchNetworkOrders(session, networkId) }
+                .onSuccess { orders = it }
+                .onFailure { error = it.message ?: "تعذر تحميل الطلبات" }
+            loading = false
+        }
+    }
+    LaunchedEffect(networkId) { refresh() }
+
     val visible = when (filter) {
         "PENDING" -> orders.filter { it.status == "PENDING" }
         "APPROVED" -> orders.filter { it.status == "APPROVED" }
@@ -677,9 +700,12 @@ private fun OrderManagementPage(modifier: Modifier, back: (String) -> Unit) {
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
-            Column { Text("طلبات البقالات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold); Text("متابعة الطلبات وحالاتها", color = TextSoft, fontSize = 10.sp) }
+            Column {
+                Text("طلبات البقالات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                Text("طلبات محفوظة في قاعدة البيانات السحابية", color = TextSoft, fontSize = 10.sp)
+            }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { orders = database.listOrders() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+            IconButton(onClick = { refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("ALL" to "الكل", "PENDING" to "بانتظار المراجعة", "APPROVED" to "معتمدة", "REJECTED" to "مرفوضة").forEach { (key, label) ->
@@ -687,28 +713,95 @@ private fun OrderManagementPage(modifier: Modifier, back: (String) -> Unit) {
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallMetric("قيد المراجعة", orders.count { it.status == "PENDING" }.toString(), Icons.Default.PendingActions, Gold, Modifier.weight(1f))
-                SmallMetric("معتمدة", orders.count { it.status == "APPROVED" }.toString(), Icons.Default.TaskAlt, Green, Modifier.weight(1f))
-            } }
-            if (visible.isEmpty()) item { EmptyState("لا توجد طلبات في هذا التصنيف", "ستظهر الطلبات المسجلة هنا بعد وصولها إلى قاعدة البيانات.") }
-            else items(visible.size) { index ->
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallMetric("قيد المراجعة", orders.count { it.status == "PENDING" }.toString(), Icons.Default.PendingActions, Gold, Modifier.weight(1f))
+                    SmallMetric("معتمدة", orders.count { it.status == "APPROVED" }.toString(), Icons.Default.TaskAlt, Green, Modifier.weight(1f))
+                }
+            }
+            if (loading && orders.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(25.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) } }
+            error?.let { message -> item { Text(message, color = Color(0xFFFFA3A3), fontSize = 11.sp) } }
+            if (!loading && visible.isEmpty() && error == null) item {
+                EmptyState("لا توجد طلبات في هذا التصنيف", "لم يُعثر على طلبات مطابقة في قاعدة البيانات.")
+            }
+            items(visible.size) { index ->
                 val order = visible[index]
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(SurfaceDark).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(SurfaceDark).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(order.storeName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        val (label, tint) = when (order.status) { "APPROVED" -> "معتمد" to Green; "REJECTED" -> "مرفوض" to Color(0xFFFF9999); else -> "بانتظار المراجعة" to Gold }
-                        Surface(color = tint.copy(alpha = .13f), shape = RoundedCornerShape(9.dp)) { Text(label, color = tint, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) }
+                        val (label, tint) = when (order.status) {
+                            "APPROVED" -> "معتمد" to Green
+                            "REJECTED" -> "مرفوض" to Color(0xFFFF9999)
+                            else -> "بانتظار المراجعة" to Gold
+                        }
+                        Surface(color = tint.copy(alpha = .13f), shape = RoundedCornerShape(9.dp)) {
+                            Text(label, color = tint, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
                     }
                     Text(order.description, color = TextMain, fontSize = 12.sp)
                     Text("الكمية: ${order.quantity}  •  رقم الطلب: ${order.id.take(8)}", color = TextSoft, fontSize = 10.sp)
                     if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 10.sp)
+                    if (order.status == "PENDING") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    busyOrderId = order.id
+                                    scope.launch {
+                                        runCatching { auth.reviewStoreOrder(session, order.id, true, "") }
+                                            .onSuccess { refresh() }
+                                            .onFailure { error = it.message ?: "تعذر اعتماد الطلب" }
+                                        busyOrderId = null
+                                    }
+                                },
+                                enabled = busyOrderId == null,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF167A5A))
+                            ) { Text(if (busyOrderId == order.id) "جارٍ التنفيذ..." else "اعتماد") }
+                            OutlinedButton(
+                                onClick = { actionOrder = order; rejectionReason = "" },
+                                enabled = busyOrderId == null,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("رفض") }
+                        }
+                    }
                 }
             }
-            item { Text("اعتماد الطلب أو رفضه يتطلب حساب إدارة موثقاً وصلاحية خادمية. لذلك لا تظهر أزرار اعتماد محلية قبل إكمال تسجيل الدخول والصلاحيات.", color = Gold, fontSize = 10.sp) }
         }
     }
+    actionOrder?.let { order ->
+        AlertDialog(
+            onDismissRequest = { if (busyOrderId == null) actionOrder = null },
+            title = { Text("رفض الطلب") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اكتب سبب الرفض ليُحفظ في سجل الطلب.")
+                    OutlinedTextField(
+                        value = rejectionReason,
+                        onValueChange = { rejectionReason = it },
+                        label = { Text("سبب الرفض") },
+                        minLines = 2
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = rejectionReason.isNotBlank() && busyOrderId == null,
+                    onClick = {
+                        busyOrderId = order.id
+                        scope.launch {
+                            runCatching { auth.reviewStoreOrder(session, order.id, false, rejectionReason.trim()) }
+                                .onSuccess { actionOrder = null; refresh() }
+                                .onFailure { error = it.message ?: "تعذر رفض الطلب" }
+                            busyOrderId = null
+                        }
+                    }
+                ) { Text("تأكيد الرفض") }
+            },
+            dismissButton = { TextButton(onClick = { actionOrder = null }) { Text("إلغاء") } }
+        )
+    }
 }
+
 @Composable
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
