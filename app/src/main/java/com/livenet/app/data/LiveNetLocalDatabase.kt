@@ -12,7 +12,7 @@ import java.util.UUID
  * are recorded as reversal entries. Pending cloud writes remain in sync_outbox.
  */
 class LiveNetLocalDatabase(context: Context) :
-    SQLiteOpenHelper(context, "livenet_local.db", null, 1) {
+    SQLiteOpenHelper(context, "livenet_local.db", null, 2) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -47,10 +47,29 @@ class LiveNetLocalDatabase(context: Context) :
         db.execSQL("CREATE INDEX idx_orders_status_created ON orders(status, created_at)")
         db.execSQL("CREATE INDEX idx_financial_account_created ON financial_entries(account_key, created_at)")
         db.execSQL("CREATE INDEX idx_outbox_created ON sync_outbox(created_at)")
+        createFinancialImmutabilityTriggers(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive migrations only. Never drop user data.
+        if (oldVersion < 2) createFinancialImmutabilityTriggers(db)
+    }
+
+    private fun createFinancialImmutabilityTriggers(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TRIGGER IF NOT EXISTS financial_entries_no_update
+            BEFORE UPDATE ON financial_entries
+            BEGIN
+                SELECT RAISE(ABORT, 'Financial entries are immutable; create a reversal entry.');
+            END
+        """)
+        db.execSQL("""
+            CREATE TRIGGER IF NOT EXISTS financial_entries_no_delete
+            BEFORE DELETE ON financial_entries
+            BEGIN
+                SELECT RAISE(ABORT, 'Financial entries cannot be deleted; create a reversal entry.');
+            END
+        """)
     }
 
     fun createStore(name: String, contactName: String = "", phone: String = "", now: Long): String {
