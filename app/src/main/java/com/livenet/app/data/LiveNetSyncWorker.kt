@@ -11,18 +11,25 @@ class LiveNetSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val networkId = inputData.getString(KEY_NETWORK_ID) ?: return Result.failure()
+        val networkId = inputData.getString(KEY_NETWORK_ID)?.takeIf { it.isNotBlank() }
+            ?: return Result.failure()
         val session = SecureSessionStore(applicationContext).read() ?: return Result.retry()
         val database = LiveNetLocalDatabase(applicationContext)
         val api = SupabaseAuthRepository(applicationContext)
+        var activeChange: LiveNetLocalDatabase.PendingChange? = null
 
         return try {
             val changes = database.readPendingChanges(50)
             for (change in changes) {
-                if (change.entityType != "store") {
-                    database.recordSyncFailure(change.id, "نوع العملية غير مدعوم في إصدار المزامنة الحالي")
+                activeChange = change
+                if (change.entityType != "store" || change.operation != "UPSERT") {
+                    database.recordSyncFailure(
+                        change.id,
+                        "نوع العملية غير مدعوم في إصدار المزامنة الحالي: ${change.entityType}/${change.operation}"
+                    )
                     return Result.retry()
                 }
+
                 val payload = JSONObject(change.payload)
                 if (payload.has("archived_at") && !payload.isNull("archived_at")) {
                     api.archiveNetworkStore(session, networkId, change.entityId)
@@ -37,10 +44,11 @@ class LiveNetSyncWorker(
                     )
                 }
                 database.acknowledgeSync(change.id)
+                activeChange = null
             }
             Result.success()
         } catch (error: Exception) {
-            database.readPendingChanges(50).firstOrNull()?.let {
+            activeChange?.let {
                 database.recordSyncFailure(it.id, error.message ?: "تعذر الاتصال بالخادم")
             }
             Result.retry()
