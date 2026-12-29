@@ -592,12 +592,14 @@ class SupabaseAuthRepository(context: Context) {
         sourceAccountId: String,
         destinationAccountId: String,
         amountMinor: Long,
-        description: String
-    ) = callRpc("post_financial_transfer", session, JSONObject()
+        description: String,
+        clientTransferId: String
+    ) = callRpc("post_financial_transfer_idempotent", session, JSONObject()
         .put("p_source_account_id", sourceAccountId)
         .put("p_destination_account_id", destinationAccountId)
         .put("p_amount_minor", amountMinor)
-        .put("p_description", description.trim()))
+        .put("p_description", description.trim())
+        .put("p_client_transfer_id", clientTransferId))
 
     suspend fun reverseFinancialEntry(session: LiveNetSession, entryId: String, reason: String) =
         callRpc("reverse_financial_entry", session, JSONObject()
