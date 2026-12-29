@@ -36,6 +36,8 @@ This directory contains the schema and server-side workflows for the **new LIVE 
 | 019 | Scoped store-portal read policies for network context and card catalog |
 | 020 | Idempotent store payment receipt submission |
 | 021 | Idempotent card deliveries and store card sales |
+| 022 | Secure network-user approval, role changes and deactivation |
+| 023 | Operator order workflows and read-only member access |
 
 ## Financial behaviour
 
