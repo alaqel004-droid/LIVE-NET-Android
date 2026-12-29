@@ -1,0 +1,146 @@
+package com.livenet.app.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.livenet.app.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class LiveNetSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val userId: String,
+    val email: String
+)
+
+class SecureSessionStore(context: Context) {
+    private val prefs = context.getSharedPreferences("livenet_secure_session", Context.MODE_PRIVATE)
+    private val alias = "LIVE_NET_SESSION_KEY"
+
+    fun save(session: LiveNetSession) {
+        val json = JSONObject()
+            .put("access_token", session.accessToken)
+            .put("refresh_token", session.refreshToken)
+            .put("user_id", session.userId)
+            .put("email", session.email).toString().toByteArray(Charsets.UTF_8)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val encrypted = cipher.doFinal(json)
+        val packed = cipher.iv + encrypted
+        prefs.edit().putString("session", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+    }
+
+    fun read(): LiveNetSession? = runCatching {
+        val packed = Base64.decode(prefs.getString("session", null) ?: return null, Base64.NO_WRAP)
+        require(packed.size > 12) { "INVALID_SESSION" }
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        val json = JSONObject(String(cipher.doFinal(encrypted), Charsets.UTF_8))
+        LiveNetSession(
+            json.getString("access_token"), json.getString("refresh_token"),
+            json.getString("user_id"), json.optString("email")
+        )
+    }.getOrNull()
+
+    fun clear() { prefs.edit().remove("session").apply() }
+
+    private fun getOrCreateKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(
+            alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+}
+
+class SupabaseAuthRepository(context: Context) {
+    private val sessions = SecureSessionStore(context.applicationContext)
+    private val client = OkHttpClient()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    fun currentSession(): LiveNetSession? = sessions.read()
+
+    suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
+        require(email.isNotBlank() && password.isNotBlank()) { "أدخل البريد الإلكتروني وكلمة المرور" }
+        val body = JSONObject().put("email", email.trim()).put("password", password)
+        val result = post("auth/v1/token?grant_type=password", body)
+        val session = parseSession(result)
+        sessions.save(session)
+        session
+    }
+
+    suspend fun restoreSession(): LiveNetSession? = withContext(Dispatchers.IO) {
+        val old = sessions.read() ?: return@withContext null
+        runCatching {
+            val result = post("auth/v1/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", old.refreshToken))
+            parseSession(result).also { sessions.save(it) }
+        }.getOrElse {
+            sessions.clear()
+            null
+        }
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        val session = sessions.read()
+        if (session != null) {
+            runCatching {
+                val request = Request.Builder()
+                    .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout")
+                    .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                    .addHeader("Authorization", "Bearer " + session.accessToken)
+                    .post(ByteArray(0).toRequestBody(null)).build()
+                client.newCall(request).execute().use { }
+            }
+        }
+        sessions.clear()
+    }
+
+    private fun post(path: String, body: JSONObject): JSONObject {
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/" + path)
+            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(jsonType))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = runCatching {
+                    val error = JSONObject(raw)
+                    error.optString("msg").ifBlank {
+                        error.optString("message").ifBlank { error.optString("error_description") }
+                    }
+                }.getOrNull().orEmpty()
+                throw IllegalStateException(message.ifBlank { "تعذر تسجيل الدخول (HTTP ${response.code})" })
+            }
+            return JSONObject(raw)
+        }
+    }
+
+    private fun parseSession(json: JSONObject): LiveNetSession {
+        val user = json.optJSONObject("user") ?: throw IllegalStateException("لم يُرجع الخادم بيانات المستخدم")
+        return LiveNetSession(
+            json.getString("access_token"), json.getString("refresh_token"),
+            user.getString("id"), user.optString("email")
+        )
+    }
+}
