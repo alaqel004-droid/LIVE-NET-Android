@@ -317,6 +317,7 @@ private fun PendingAccountScreen(
             Spacer(Modifier.height(20.dp))
             Text("طلب انضمام بقالة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، فلا ترسل طلب بقالة؛ يمكن لإدارة الشبكة اعتماد حسابك من شاشة المستخدمين.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
