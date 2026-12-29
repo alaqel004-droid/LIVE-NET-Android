@@ -148,7 +148,7 @@ data class LiveNetStoreCardStock(
 
 data class LiveNetFinancialAccount(
     val id: String, val key: String, val name: String, val type: String,
-    val currencyCode: String, val balanceMinor: Long, val isActive: Boolean
+    val currencyCode: String, val balanceMinor: Long, val isActive: Boolean, val hasOpeningBalance: Boolean = false
 )
 data class LiveNetFinancialEntry(
     val id: String, val accountId: String, val type: String,
@@ -556,6 +556,10 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
         val balanceRows = get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance_minor", session.accessToken)
+        val openingRows = get("rest/v1/financial_entries?network_id=eq.$networkId&entry_type=eq.OPENING_BALANCE&select=account_id", session.accessToken)
+        val openedAccounts = buildSet {
+            for (i in 0 until openingRows.length()) add(openingRows.getJSONObject(i).getString("account_id"))
+        }
         val balances = buildMap {
             for (i in 0 until balanceRows.length()) {
                 val row = balanceRows.getJSONObject(i)
@@ -567,7 +571,7 @@ class SupabaseAuthRepository(context: Context) {
                 val row = accountRows.getJSONObject(i)
                 val id = row.getString("id")
                 add(LiveNetFinancialAccount(id, row.optString("account_key"), row.optString("account_name"),
-                    row.optString("account_type"), row.optString("currency_code"), balances[id] ?: 0L, row.optBoolean("is_active")))
+                    row.optString("account_type"), row.optString("currency_code"), balances[id] ?: 0L, row.optBoolean("is_active"), id in openedAccounts))
             }
         }
     }
