@@ -60,27 +60,47 @@ private fun LiveNetApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val auth = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
     var session by remember { mutableStateOf<com.livenet.app.data.LiveNetSession?>(null) }
+    var access by remember { mutableStateOf<com.livenet.app.data.LiveNetAccess?>(null) }
     var checkingSession by remember { mutableStateOf(true) }
+    var accessError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        session = auth.restoreSession()
+        val restored = auth.restoreSession()
+        session = restored
+        if (restored != null) {
+            runCatching { auth.loadAccess(restored) }
+                .onSuccess { access = it }
+                .onFailure { accessError = it.message ?: "تعذر التحقق من الصلاحيات" }
+        }
         checkingSession = false
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Blue, secondary = Cyan, background = Deep, surface = SurfaceDark)) {
         CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
-            if (checkingSession) {
-                Box(Modifier.fillMaxSize().background(Deep), contentAlignment = Alignment.Center) {
+            when {
+                checkingSession -> Box(Modifier.fillMaxSize().background(Deep), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Cyan)
                 }
-            } else if (session == null) {
-                AuthScreen(
+                session == null -> AuthScreen(
                     onSignIn = { email, password ->
-                        auth.signIn(email, password).also { session = it }
+                        val newSession = auth.signIn(email, password)
+                        val newAccess = auth.loadAccess(newSession)
+                        session = newSession
+                        access = newAccess
                     }
                 )
-            } else {
-                Scaffold(
+                accessError != null -> AccessStatusScreen(
+                    title = "تعذر التحقق من الحساب",
+                    message = accessError!!,
+                    onSignOut = { session = null; access = null; accessError = null; auth.signOut() }
+                )
+                access == null || !access!!.isActive || access!!.networkId == null ||
+                    access!!.profileRole == "pending" -> AccessStatusScreen(
+                    title = if (access?.isActive == false) "الحساب غير مفعّل" else "الحساب بانتظار اعتماد الإدارة",
+                    message = "تم تسجيل الدخول بنجاح، لكن لا توجد صلاحية تشغيلية مرتبطة بهذا الحساب حتى الآن. ستظهر وظائف النظام بعد اعتماد الحساب وربطه بالشبكة.",
+                    onSignOut = { session = null; access = null; auth.signOut() }
+                )
+                else -> Scaffold(
                     containerColor = Deep,
                     bottomBar = {
                         NavigationBar(containerColor = Color(0xFF0B203B), contentColor = TextSoft) {
@@ -105,6 +125,25 @@ private fun LiveNetApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AccessStatusScreen(title: String, message: String, onSignOut: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Deep).padding(25.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Header()
+        Spacer(Modifier.height(28.dp))
+        Icon(Icons.Default.AdminPanelSettings, null, tint = Gold, modifier = Modifier.size(42.dp))
+        Spacer(Modifier.height(15.dp))
+        Text(title, color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(9.dp))
+        Text(message, color = TextSoft, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(23.dp))
+        OutlinedButton(onClick = onSignOut) { Text("تسجيل الخروج") }
     }
 }
 
