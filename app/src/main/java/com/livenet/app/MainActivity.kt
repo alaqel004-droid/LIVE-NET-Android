@@ -171,7 +171,7 @@ private fun LiveNetApp() {
                     }
                 ) { padding ->
                     if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding)) { page = it }
-                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!) { page = it }
+                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR") { page = it }
                 }
             }
         }
@@ -669,7 +669,7 @@ private fun SyncPanel() {
 }
 
 @Composable
-private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, back: (String) -> Unit) {
+private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, back: (String) -> Unit) {
     val title = when (page) {
         "stores" -> "إدارة البقالات"
         "cards" -> "مبيعات الكروت"
@@ -693,7 +693,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         return
     }
     if (page == "cards") {
-        CardManagementPage(modifier, back, session, networkId)
+        CardManagementPage(modifier, back, session, networkId, currencyCode)
         return
     }
     Column(modifier.background(Deep)) {
@@ -781,7 +781,8 @@ private fun CardManagementPage(
     modifier: Modifier,
     back: (String) -> Unit,
     session: com.livenet.app.data.LiveNetSession,
-    networkId: String
+    networkId: String,
+    currencyCode: String
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
@@ -817,9 +818,9 @@ private fun CardManagementPage(
                 products = api.fetchNetworkCardProducts(session, networkId)
                 batches = api.fetchNetworkCardBatches(session, networkId)
                 stores = api.fetchNetworkStores(session, networkId).filter { !it.archived }
-                if (selectedProduct == null) selectedProduct = products.firstOrNull()
-                if (selectedBatch == null) selectedBatch = batches.firstOrNull { it.quantityRemaining > 0 }
-                if (selectedStore == null) selectedStore = stores.firstOrNull()
+                selectedProduct = selectedProduct?.let { old -> products.firstOrNull { it.id == old.id } } ?: products.firstOrNull()
+                selectedBatch = selectedBatch?.let { old -> batches.firstOrNull { it.id == old.id } } ?: batches.firstOrNull { it.quantityRemaining > 0 }
+                selectedStore = selectedStore?.let { old -> stores.firstOrNull { it.id == old.id } } ?: stores.firstOrNull()
                 error = null
             }.onFailure { error = it.message ?: "تعذر تحميل مخزون الكروت" }
             loading = false
@@ -909,7 +910,7 @@ private fun CardManagementPage(
             error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
         } },
         confirmButton = { TextButton(enabled = !busy && productName.trim().length >= 2, onClick = {
-            val minor = toMinor(denomination, session.email.let { "SAR" })
+            val minor = toMinor(denomination, currencyCode)
             if (minor == null) { error = "أدخل قيمة اسمية صحيحة"; return@TextButton }
             busy = true
             scope.launch {
