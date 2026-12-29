@@ -434,7 +434,7 @@ class SupabaseAuthRepository(context: Context) {
                 add(LiveNetPaymentReceipt(row.getString("id"), row.optString("receipt_number"), row.optLong("amount_minor"),
                     row.optString("currency_code"), row.optString("payment_method"), row.optString("status"),
                     row.optString("note"), row.optString("created_at"), row.optString("store_id"),
-                    row.optJSONObject("stores")?.optString("name").orEmpty()))
+                    row.optJSONObject("stores")?.optString("name").orEmpty(), row.optString("transfer_reference")))
             }
         }
     }
