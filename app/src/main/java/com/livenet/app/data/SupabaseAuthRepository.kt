@@ -121,7 +121,7 @@ data class LiveNetPaymentReceipt(
     val id: String, val receiptNumber: String, val amountMinor: Long,
     val currencyCode: String, val method: String, val status: String,
     val note: String, val createdAt: String,
-    val storeId: String = "", val storeName: String = ""
+    val storeId: String = "", val storeName: String = "", val transferReference: String = ""
 )
 data class LiveNetCardProduct(
     val id: String, val name: String, val denominationMinor: Long,
@@ -414,20 +414,20 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchStorePaymentReceipts(session: LiveNetSession, storeId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/payment_receipts?store_id=eq.$storeId&select=id,receipt_number,amount_minor,currency_code,payment_method,status,note,created_at&order=created_at.desc", session.accessToken)
+        val rows = get("rest/v1/payment_receipts?store_id=eq.$storeId&select=id,receipt_number,amount_minor,currency_code,payment_method,status,note,transfer_reference,created_at&order=created_at.desc", session.accessToken)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
                 add(LiveNetPaymentReceipt(row.getString("id"), row.optString("receipt_number"), row.optLong("amount_minor"),
                     row.optString("currency_code"), row.optString("payment_method"), row.optString("status"),
                     row.optString("note"), row.optString("created_at"), row.optString("store_id"),
-                    row.optJSONObject("stores")?.optString("name").orEmpty()))
+                    row.optJSONObject("stores")?.optString("name").orEmpty(), row.optString("transfer_reference")))
             }
         }
     }
 
     suspend fun fetchNetworkPaymentReceipts(session: LiveNetSession, networkId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/payment_receipts?network_id=eq.$networkId&select=id,store_id,receipt_number,amount_minor,currency_code,payment_method,status,note,created_at,stores(name)&order=created_at.desc", session.accessToken)
+        val rows = get("rest/v1/payment_receipts?network_id=eq.$networkId&select=id,store_id,receipt_number,amount_minor,currency_code,payment_method,status,note,transfer_reference,created_at,stores(name)&order=created_at.desc", session.accessToken)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
