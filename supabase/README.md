@@ -46,7 +46,7 @@ This directory contains the schema and server-side workflows for the **new LIVE 
 - Personal accounts are created separately and assigned to a selected network member. No equal split or personal percentage is assumed.
 - Opening balances are one-time immutable ledger entries.
 - Financial corrections are posted as reversal entries; original entries remain immutable.
-- Maintenance allocation is performed explicitly when an administrator closes a date period. The server calculates income less expenses in the network's configured timezone and transfers the configured percentage from the main cashbox to the maintenance fund. It refuses duplicate period allocations and insufficient source balances.
+- Maintenance allocation is performed explicitly when an administrator closes a completed date period. The server calculates income less expenses in the network's configured timezone and transfers the configured percentage from the main cashbox to the maintenance fund. It refuses duplicate or overlapping periods and insufficient source balances.
 - Store payment receipts remain pending until an administrator confirms them against a same-currency non-personal account. Confirmation creates the linked income ledger entry atomically.
 
 ## App integration status
