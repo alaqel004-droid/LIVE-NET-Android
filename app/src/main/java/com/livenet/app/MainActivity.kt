@@ -906,7 +906,7 @@ private fun StorePortalPage(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = description, onValueChange = { description = it; error = null }, label = { Text("وصف الطلب") }, singleLine = false)
                 OutlinedTextField(value = quantity, onValueChange = { quantity = it.filter(Char::isDigit).take(6); error = null }, label = { Text("الكمية") }, singleLine = true)
-                Text("سيتم تسجيل الطلب بقيمة مبدئية صفر، وتُحدد القيمة من الإدارة عند الحاجة.", color = TextSoft, fontSize = 10.sp)
+                Text("لا يتم احتساب قيمة مالية في هذه المرحلة.", color = TextSoft, fontSize = 10.sp)
                 error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) }
             }
         },
