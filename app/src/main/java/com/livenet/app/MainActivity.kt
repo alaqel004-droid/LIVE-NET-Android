@@ -688,6 +688,10 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         OrderManagementPage(modifier, back, session, networkId)
         return
     }
+    if (page == "finance") {
+        FinancePage(modifier, back, session, networkId)
+        return
+    }
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back(if (page in listOf("cards", "orders")) "stores" else if (page in listOf("devices", "reports", "settings")) "more" else "home") }) {
@@ -766,6 +770,232 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
             }
         }
     }
+}
+
+@Composable
+private fun FinancePage(
+    modifier: Modifier,
+    back: (String) -> Unit,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var accounts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialAccount>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var showEntry by remember { mutableStateOf(false) }
+    var showAccount by remember { mutableStateOf(false) }
+    var selectedAccount by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
+    var amountText by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var accountKey by remember { mutableStateOf("") }
+    var accountName by remember { mutableStateOf("") }
+    var accountType by remember { mutableStateOf("cashbox") }
+    var typeExpanded by remember { mutableStateOf(false) }
+    var accountExpanded by remember { mutableStateOf(false) }
+    var entryType by remember { mutableStateOf("INCOME") }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            runCatching {
+                val loadedAccounts = api.fetchFinancialAccounts(session, networkId)
+                val loadedEntries = api.fetchFinancialEntries(session, networkId)
+                accounts = loadedAccounts
+                entries = loadedEntries
+                if (selectedAccount == null) selectedAccount = loadedAccounts.firstOrNull()
+                else selectedAccount = loadedAccounts.firstOrNull { it.id == selectedAccount?.id }
+                error = null
+            }.onFailure { error = it.message ?: "تعذر تحميل الحسابات المالية" }
+            loading = false
+        }
+    }
+    LaunchedEffect(networkId, session.userId) { refresh() }
+
+    fun currencyDigits(code: String): Int = when (code.uppercase()) {
+        "JPY", "KRW", "CLP", "VND", "ISK", "UGX", "XAF", "XOF" -> 0
+        "KWD", "BHD", "OMR", "JOD", "TND", "LYD", "IQD" -> 3
+        else -> 2
+    }
+    fun formatMinor(value: Long, code: String): String {
+        val digits = currencyDigits(code)
+        return java.math.BigDecimal.valueOf(value).movePointLeft(digits)
+            .setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString() + " " + code
+    }
+    fun parseMinor(value: String, code: String): Long? = runCatching {
+        val digits = currencyDigits(code)
+        java.math.BigDecimal(value.trim().replace(',', '.'))
+            .movePointRight(digits).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact()
+            .takeIf { it > 0 }
+    }.getOrNull()
+
+    Column(modifier.background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Text("الحسابات والصناديق", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        if (loading && accounts.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(17.dp)) {
+                    Text("LIVE NET  •  الإدارة المالية", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("الأرصدة والحركات الفعلية", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 5.dp))
+                    Text("لا تُنشأ أرصدة أو نسب توزيع افتراضية.", color = TextSoft, fontSize = 10.sp)
+                }
+            }
+            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) } }
+            notice?.let { item { Text(it, color = Green, fontSize = 11.sp) } }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { accountKey = ""; accountName = ""; accountType = "cashbox"; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إنشاء حساب")
+                    }
+                    OutlinedButton(onClick = { amountText = ""; description = ""; entryType = if (selectedAccount?.type == "personal") "PERSONAL_CONTRIBUTION" else "INCOME"; showEntry = true; error = null }, modifier = Modifier.weight(1f), enabled = accounts.any { it.isActive }) {
+                        Icon(Icons.Default.PostAdd, null); Spacer(Modifier.width(5.dp)); Text("قيد مالي")
+                    }
+                }
+            }
+            item { SectionTitle("الحسابات المالية", "كل حساب مستقل ويُحتسب رصيده من دفتر القيود") }
+            if (accounts.isEmpty()) item { EmptyState("لا توجد حسابات مالية", "أنشئ الصندوق الرئيسي وحسابات الشبكة أولاً.") }
+            else items(accounts.size) { index ->
+                val account = accounts[index]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceDark).padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(account.name, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(account.key + "  •  " + account.type, color = TextSoft, fontSize = 10.sp)
+                        }
+                        Text(if (account.isActive) "نشط" else "موقوف", color = if (account.isActive) Green else TextSoft, fontSize = 10.sp)
+                    }
+                    Text(formatMinor(account.balanceMinor, account.currencyCode), color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 9.dp))
+                    Text("الرصيد الحالي", color = TextSoft, fontSize = 9.sp)
+                }
+            }
+            item { SectionTitle("آخر القيود", "سجل مالي محفوظ دون تعديل أو حذف القيود السابقة") }
+            if (entries.isEmpty()) item { EmptyState("لا توجد قيود مالية", "ستظهر هنا الإيرادات والمصروفات والمساهمات والسحوبات.") }
+            else items(entries.size) { index ->
+                val entry = entries[index]
+                val account = accounts.firstOrNull { it.id == entry.accountId }
+                val label = when (entry.type) {
+                    "INCOME" -> "إيراد"
+                    "EXPENSE" -> "مصروف"
+                    "PERSONAL_CONTRIBUTION" -> "مساهمة شخصية"
+                    "PERSONAL_WITHDRAWAL" -> "سحب شخصي"
+                    "TRANSFER_IN" -> "تحويل وارد"
+                    "TRANSFER_OUT" -> "تحويل صادر"
+                    "OPENING_BALANCE" -> "رصيد افتتاحي"
+                    "REVERSAL" -> "قيد عكسي"
+                    else -> entry.type
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text((account?.name ?: "حساب") + "  •  " + label, color = TextSoft, fontSize = 9.sp)
+                    }
+                    Text(formatMinor(entry.amountMinor, account?.currencyCode ?: ""), color = if (entry.type in listOf("INCOME","TRANSFER_IN","PERSONAL_CONTRIBUTION","OPENING_BALANCE")) Green else Color(0xFFFFB4A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showAccount) AlertDialog(
+        onDismissRequest = { if (!busy) showAccount = false },
+        containerColor = SurfaceDark,
+        title = { Text("إنشاء حساب مالي", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                OutlinedTextField(value = accountKey, onValueChange = { accountKey = it }, label = { Text("رمز الحساب") }, singleLine = true)
+                OutlinedTextField(value = accountName, onValueChange = { accountName = it }, label = { Text("اسم الحساب") }, singleLine = true)
+                Box {
+                    OutlinedButton(onClick = { typeExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(when (accountType) { "cashbox" -> "صندوق نقدي"; "bank" -> "حساب بنكي"; "network_fund" -> "صندوق الصيانة والتطوير"; else -> "حساب شخصي" }, color = TextMain)
+                    }
+                    DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                        listOf("cashbox" to "صندوق نقدي", "bank" to "حساب بنكي", "network_fund" to "صندوق الصيانة والتطوير").forEach { option ->
+                            DropdownMenuItem(text = { Text(option.second) }, onClick = { accountType = option.first; typeExpanded = false })
+                        }
+                    }
+                }
+                Text("الحسابات الشخصية تُنشأ بعد ربط المستخدم المالك بها من إدارة المستخدمين.", color = TextSoft, fontSize = 10.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && accountKey.isNotBlank() && accountName.isNotBlank(), onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { api.createFinancialAccount(session, networkId, accountKey, accountName, accountType) }
+                        .onSuccess { showAccount = false; notice = "تم إنشاء الحساب."; refresh() }
+                        .onFailure { error = it.message ?: "تعذر إنشاء الحساب" }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ..." else "إنشاء", color = Cyan) }
+        },
+        dismissButton = { TextButton(onClick = { showAccount = false }) { Text("إلغاء", color = TextSoft) } }
+    )
+
+    if (showEntry) AlertDialog(
+        onDismissRequest = { if (!busy) showEntry = false },
+        containerColor = SurfaceDark,
+        title = { Text("تسجيل قيد مالي", color = TextMain, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Box {
+                    OutlinedButton(onClick = { accountExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(selectedAccount?.name ?: "اختر الحساب", color = TextMain)
+                    }
+                    DropdownMenu(expanded = accountExpanded, onDismissRequest = { accountExpanded = false }) {
+                        accounts.filter { it.isActive }.forEach { account ->
+                            DropdownMenuItem(text = { Text(account.name) }, onClick = {
+                                selectedAccount = account
+                                entryType = if (account.type == "personal") "PERSONAL_CONTRIBUTION" else "INCOME"
+                                accountExpanded = false
+                            })
+                        }
+                    }
+                }
+                val personal = selectedAccount?.type == "personal"
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf((if (personal) "PERSONAL_CONTRIBUTION" else "INCOME") to (if (personal) "مساهمة" else "إيراد"),
+                        (if (personal) "PERSONAL_WITHDRAWAL" else "EXPENSE") to (if (personal) "سحب" else "مصروف")).forEach { option ->
+                        FilterChip(selected = entryType == option.first, onClick = { entryType = option.first }, label = { Text(option.second) })
+                    }
+                }
+                OutlinedTextField(value = amountText, onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
+                Text("العملة: ${selectedAccount?.currencyCode ?: "—"}", color = TextSoft, fontSize = 10.sp)
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("البيان / سبب الحركة") }, singleLine = false)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && selectedAccount != null && description.trim().length >= 2, onClick = {
+                val account = selectedAccount ?: return@TextButton
+                val amountMinor = parseMinor(amountText, account.currencyCode)
+                if (amountMinor == null) { error = "أدخل مبلغاً صحيحاً وموجباً"; return@TextButton }
+                busy = true
+                scope.launch {
+                    runCatching {
+                        api.postFinancialEntry(session, account.id, entryType, amountMinor, description, java.util.UUID.randomUUID().toString())
+                    }.onSuccess {
+                        showEntry = false
+                        notice = "تم تسجيل القيد المالي."
+                        refresh()
+                    }.onFailure { error = it.message ?: "تعذر تسجيل القيد" }
+                    busy = false
+                }
+            }) { Text(if (busy) "جارٍ الحفظ..." else "حفظ القيد", color = Cyan) }
+        },
+        dismissButton = { TextButton(onClick = { showEntry = false }) { Text("إلغاء", color = TextSoft) } }
+    )
 }
 
 @Composable
