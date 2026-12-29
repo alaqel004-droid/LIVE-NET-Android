@@ -118,7 +118,8 @@ data class LiveNetFinancialAccount(
 )
 data class LiveNetFinancialEntry(
     val id: String, val accountId: String, val type: String,
-    val amountMinor: Long, val description: String, val createdAt: String
+    val amountMinor: Long, val description: String, val createdAt: String,
+    val relatedEntryId: String? = null
 )
 data class LiveNetOrder(
     val id: String,
