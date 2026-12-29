@@ -807,6 +807,8 @@ private fun FinancePage(
     var openingAccount by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialAccount?>(null) }
     var openingAmount by remember { mutableStateOf("") }
     var openingDescription by remember { mutableStateOf("رصيد افتتاحي") }
+    var reversingEntry by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialEntry?>(null) }
+    var reversalReason by remember { mutableStateOf("") }
     var accountType by remember { mutableStateOf("cashbox") }
     var accountOwner by remember { mutableStateOf<com.livenet.app.data.LiveNetNetworkMember?>(null) }
     var members by remember { mutableStateOf<List<com.livenet.app.data.LiveNetNetworkMember>>(emptyList()) }
@@ -950,10 +952,54 @@ private fun FinancePage(
                         Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text((account?.name ?: "حساب") + "  •  " + label, color = TextSoft, fontSize = 9.sp)
                     }
-                    Text(formatMinor(entry.amountMinor, account?.currencyCode ?: ""), color = if (entry.type in listOf("INCOME","TRANSFER_IN","PERSONAL_CONTRIBUTION","OPENING_BALANCE")) Green else Color(0xFFFFB4A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(formatMinor(entry.amountMinor, account?.currencyCode ?: ""), color = if (entry.type in listOf("INCOME","TRANSFER_IN","PERSONAL_CONTRIBUTION","OPENING_BALANCE")) Green else Color(0xFFFFB4A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        val reversed = entries.any { it.type == "REVERSAL" && it.relatedEntryId == entry.id }
+                        if (!reversed && entry.type in listOf("INCOME","EXPENSE","PERSONAL_CONTRIBUTION","PERSONAL_WITHDRAWAL","TRANSFER_IN","TRANSFER_OUT")) {
+                            TextButton(onClick = { reversingEntry = entry; reversalReason = ""; error = null }) {
+                                Text("عكس القيد", color = Color(0xFFFFB4A8), fontSize = 9.sp)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    reversingEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) reversingEntry = null },
+            containerColor = SurfaceDark,
+            title = { Text("عكس قيد مالي", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(entry.description, color = TextSoft, fontSize = 11.sp)
+                    OutlinedTextField(value = reversalReason, onValueChange = { reversalReason = it }, label = { Text("سبب العكس (مطلوب)") }, modifier = Modifier.fillMaxWidth())
+                    Text("لن يُحذف القيد الأصلي؛ سيُنشأ قيد عكسي موثق.", color = TextSoft, fontSize = 10.sp)
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && reversalReason.trim().length >= 3, onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching {
+                            if (entry.type in listOf("TRANSFER_IN","TRANSFER_OUT")) {
+                                api.reverseFinancialTransfer(session, entry.id, reversalReason)
+                            } else {
+                                api.reverseFinancialEntry(session, entry.id, reversalReason)
+                            }
+                        }.onSuccess {
+                            reversingEntry = null
+                            notice = "تم تسجيل القيد العكسي مع حفظ السجل الأصلي."
+                            refresh()
+                        }.onFailure { error = it.message ?: "تعذر عكس القيد" }
+                        busy = false
+                    }
+                }) { Text(if (busy) "جارٍ..." else "تأكيد العكس", color = Color(0xFFFFB4A8)) }
+            },
+            dismissButton = { TextButton(onClick = { reversingEntry = null }) { Text("إلغاء", color = TextSoft) } }
+        )
     }
 
     if (showTransfer) AlertDialog(
