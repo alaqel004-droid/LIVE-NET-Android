@@ -121,8 +121,10 @@ private fun LiveNetApp() {
                     message = "هذا الحساب غير مفعّل حالياً. يرجى التواصل مع إدارة الشبكة.",
                     onSignOut = { session = null; access = null; authScope.launch { auth.signOut() } }
                 )
-                access!!.profileRole == "pending" && access!!.networkId == null -> FirstNetworkSetupScreen(
-                    onCreate = { networkName, currency, timezone ->
+                access!!.profileRole == "pending" && access!!.networkId == null && session != null -> PendingAccountScreen(
+                    session = session!!,
+                    auth = auth,
+                    onCreateFirstNetwork = { networkName, currency, timezone ->
                         val activeSession = session ?: throw IllegalStateException("انتهت جلسة الدخول")
                         auth.bootstrapFirstNetwork(activeSession, networkName, currency, timezone)
                         access = auth.loadAccess(activeSession)
@@ -172,6 +174,102 @@ private fun LiveNetApp() {
                     else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!) { page = it }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PendingAccountScreen(
+    session: com.livenet.app.data.LiveNetSession,
+    auth: com.livenet.app.data.SupabaseAuthRepository,
+    onCreateFirstNetwork: suspend (String, String, String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    var networks by remember { mutableStateOf<List<com.livenet.app.data.LiveNetNetwork>>(emptyList()) }
+    var application by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreApplication?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(session.userId) {
+        runCatching {
+            networks = auth.fetchJoinableNetworks(session)
+            application = auth.fetchMyStoreApplication(session)
+        }.onFailure { loadError = it.message ?: "تعذر تحميل بيانات الانضمام" }
+        loading = false
+    }
+
+    if (loading) {
+        Box(Modifier.fillMaxSize().background(Deep), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Cyan)
+        }
+    } else if (loadError != null) {
+        AccessStatusScreen("تعذر تحميل الشبكات", loadError!!, onSignOut)
+    } else if (networks.isEmpty()) {
+        FirstNetworkSetupScreen(onCreateFirstNetwork, onSignOut)
+    } else if (application?.status == "PENDING") {
+        AccessStatusScreen(
+            "طلب الانضمام قيد المراجعة",
+            "تم استلام طلب ${application?.storeName ?: "البقالة"}، وستظهر صلاحيات الحساب بعد اعتماد الإدارة.",
+            onSignOut
+        )
+    } else if (application?.status == "APPROVED") {
+        AccessStatusScreen("تم اعتماد الطلب", "سجّل الخروج ثم ادخل مجدداً لتفعيل بوابة البقالة.", onSignOut)
+    } else {
+        var selectedNetwork by remember { mutableStateOf(networks.first()) }
+        var expanded by remember { mutableStateOf(false) }
+        var storeName by remember { mutableStateOf(application?.storeName.orEmpty()) }
+        var contactName by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+        var sending by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf(application?.reviewNote?.takeIf { it.isNotBlank() }) }
+
+        Column(
+            Modifier.fillMaxSize().background(Deep).padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Header()
+            Spacer(Modifier.height(20.dp))
+            Text("طلب انضمام بقالة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${selectedNetwork.name}  •  ${selectedNetwork.currencyCode}", color = TextMain)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    networks.forEach { network ->
+                        DropdownMenuItem(
+                            text = { Text("${network.name}  •  ${network.currencyCode}") },
+                            onClick = { selectedNetwork = network; expanded = false }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            OutlinedTextField(value = storeName, onValueChange = { storeName = it; error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم البقالة") }, singleLine = true)
+            Spacer(Modifier.height(9.dp))
+            OutlinedTextField(value = contactName, onValueChange = { contactName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم المسؤول (اختياري)") }, singleLine = true)
+            Spacer(Modifier.height(9.dp))
+            OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("رقم التواصل (اختياري)") }, singleLine = true)
+            error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(15.dp))
+            Button(
+                onClick = {
+                    sending = true
+                    scope.launch {
+                        runCatching { auth.submitStoreApplication(session, selectedNetwork.id, storeName, contactName, phone) }
+                            .onSuccess { application = com.livenet.app.data.LiveNetStoreApplication("PENDING", storeName.trim(), "") }
+                            .onFailure { error = it.message ?: "تعذر إرسال الطلب" }
+                        sending = false
+                    }
+                },
+                enabled = !sending && storeName.trim().length >= 2,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue)
+            ) { Text(if (sending) "جارٍ إرسال الطلب..." else "إرسال طلب الانضمام") }
+            TextButton(onClick = onSignOut) { Text("تسجيل الخروج", color = TextSoft) }
         }
     }
 }
