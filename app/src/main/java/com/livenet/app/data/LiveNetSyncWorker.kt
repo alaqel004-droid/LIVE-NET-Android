@@ -64,12 +64,8 @@ class LiveNetSyncWorker(
                     change.entityType == "financial_entry" && change.operation == "INSERT" -> {
                         // Use the server RPC's idempotency key so a retry after a lost
                         // response cannot create the same financial transaction twice.
-                        val entryType = when (payload.getString("entry_type")) {
-                            "INCOME" -> "income"
-                            "EXPENSE" -> "expense"
-                            "PERSONAL_CONTRIBUTION" -> "contribution"
-                            "PERSONAL_WITHDRAWAL" -> "withdrawal"
-                            else -> null
+                        val entryType = payload.getString("entry_type").takeIf {
+                            it in setOf("INCOME", "EXPENSE", "PERSONAL_CONTRIBUTION", "PERSONAL_WITHDRAWAL")
                         }
                         if (entryType == null) {
                             database.recordSyncFailure(
