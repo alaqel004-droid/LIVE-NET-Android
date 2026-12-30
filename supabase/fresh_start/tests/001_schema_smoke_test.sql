@@ -56,7 +56,9 @@ begin
      or to_regprocedure('public.live_net_deliver_cards_to_store(uuid,uuid,integer,text)') is null
      or to_regprocedure('public.live_net_sell_store_cards(uuid,uuid,integer,numeric,text,text)') is null
      or to_regprocedure('public.live_net_submit_store_payment(uuid,text,numeric,text,text,text,text)') is null
-     or to_regprocedure('public.live_net_review_store_payment(uuid,boolean,uuid,text)') is null then
+     or to_regprocedure('public.live_net_review_store_payment(uuid,boolean,uuid,text)') is null
+     or to_regprocedure('public.live_net_review_store_access_request_as_role(uuid,boolean,text,text)') is null
+     or to_regprocedure('public.live_net_approve_network_access_request(uuid,uuid,text)') is null then
     raise exception 'One or more management RPCs are missing';
   end if;
   raise notice 'LIVE NET schema smoke checks passed.';
