@@ -2349,7 +2349,7 @@ private fun StorePortalPage(
                 sending = true
                 scope.launch {
                     runCatching {
-                        database.createOrder(storeId, description.trim(), quantity.toInt(), 0L, System.currentTimeMillis())
+                        database.createOrder(networkId, storeId, description.trim(), quantity.toInt(), 0L, System.currentTimeMillis())
                         scheduleImmediateSync(context.applicationContext, networkId)
                     }.onSuccess {
                         showCreate = false
@@ -2488,7 +2488,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                         Text(if (store.phone.isBlank()) "لا يوجد رقم اتصال" else store.phone, color = TextSoft, fontSize = 10.sp)
                     }
                     IconButton(onClick = {
-                        if (database.archiveStore(store.id, System.currentTimeMillis())) {
+                        if (database.archiveStore(networkId, store.id, System.currentTimeMillis())) {
                             stores = database.listActiveStores()
                             pendingCount = database.pendingSyncCount()
                             scheduleImmediateSync(context.applicationContext, networkId)
@@ -2556,7 +2556,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                 error = "يرجى إدخال اسم البقالة"
             } else {
                 runCatching {
-                    database.createStore(name, contactName, phone, System.currentTimeMillis())
+                    database.createStore(networkId, name, contactName, phone, System.currentTimeMillis())
                 }.onSuccess {
                     stores = database.listActiveStores()
                     pendingCount = database.pendingSyncCount()
