@@ -93,6 +93,46 @@ begin
   return v_id;
 end; $ln_store_member$;
 
+create or replace function public.live_net_update_network_settings(
+  p_network_id uuid, p_maintenance_percent numeric, p_personal_split_a numeric,
+  p_personal_split_b numeric, p_settings jsonb default null
+) returns void language plpgsql security definer set search_path = '' as $ln_settings$
+begin
+  if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
+  if p_maintenance_percent is not null and (p_maintenance_percent < 0 or p_maintenance_percent > 100) then raise exception 'Invalid maintenance allocation percentage'; end if;
+  if p_personal_split_a is not null and (p_personal_split_a < 0 or p_personal_split_a > 100) then raise exception 'Invalid first personal split percentage'; end if;
+  if p_personal_split_b is not null and (p_personal_split_b < 0 or p_personal_split_b > 100) then raise exception 'Invalid second personal split percentage'; end if;
+  insert into public.network_settings(network_id, maintenance_allocation_percent, personal_account_split_a, personal_account_split_b, settings)
+    values (p_network_id, p_maintenance_percent, p_personal_split_a, p_personal_split_b, coalesce(p_settings,'{}'::jsonb))
+    on conflict (network_id) do update set maintenance_allocation_percent = excluded.maintenance_allocation_percent,
+      personal_account_split_a = excluded.personal_account_split_a, personal_account_split_b = excluded.personal_account_split_b,
+      settings = case when p_settings is null then public.network_settings.settings else excluded.settings end;
+end; $ln_settings$;
+
+create or replace function public.live_net_write_audit_event(
+  p_network_id uuid, p_event_type text, p_entity_type text default null,
+  p_entity_id text default null, p_event_data jsonb default '{}'::jsonb
+) returns bigint language plpgsql security definer set search_path = '' as $ln_audit$
+declare v_id bigint;
+begin
+  if auth.uid() is null or not public.live_net_is_member(p_network_id) then raise exception 'Active network membership required'; end if;
+  if not public.live_net_is_admin(p_network_id) and not exists (select 1 from public.network_memberships
+    where network_id = p_network_id and user_id = auth.uid() and status = 'active' and role = 'operator') then
+    raise exception 'Not authorized to write audit events';
+  end if;
+  if p_event_type is null or length(trim(p_event_type)) not between 1 and 120 then raise exception 'Invalid audit event type'; end if;
+  if pg_column_size(coalesce(p_event_data,'{}'::jsonb)) > 16384 then raise exception 'Audit event payload is too large'; end if;
+  insert into public.audit_events(network_id, actor_user_id, event_type, entity_type, entity_id, event_data)
+    values (p_network_id, auth.uid(), trim(p_event_type), p_entity_type, p_entity_id, coalesce(p_event_data,'{}'::jsonb))
+    returning id into v_id;
+  return v_id;
+end; $ln_audit$;
+
+revoke all on function public.live_net_update_network_settings(uuid,numeric,numeric,numeric,jsonb) from public, anon;
+revoke all on function public.live_net_write_audit_event(uuid,text,text,text,jsonb) from public, anon;
+grant execute on function public.live_net_update_network_settings(uuid,numeric,numeric,numeric,jsonb) to authenticated;
+grant execute on function public.live_net_write_audit_event(uuid,text,text,text,jsonb) to authenticated;
+
 revoke all on function public.live_net_create_store(uuid,text) from public, anon;
 revoke all on function public.live_net_create_inventory_item(uuid,text,text,text) from public, anon;
 revoke all on function public.live_net_create_card_product(uuid,text,numeric,integer) from public, anon;
