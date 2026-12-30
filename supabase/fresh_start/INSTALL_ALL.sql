@@ -1300,6 +1300,7 @@ begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   update public.stores set status='archived' where id=p_store_id and network_id=p_network_id;
   if not found then raise exception 'Store not found'; end if;
+  update public.store_memberships set status='suspended' where store_id=p_store_id and status='active';
 end; $ln_archive_store$;
 
 create or replace function public.live_net_submit_store_order(
@@ -1334,7 +1335,7 @@ begin
   if v_network_id is null then raise exception 'Order not found'; end if;
   if not public.live_net_is_admin(v_network_id) then raise exception 'Network administrator permission required'; end if;
   update public.store_orders set status=case when p_approve then 'approved' else 'rejected' end,
-    rejection_reason=case when p_approve then null else nullif(trim(p_rejection_reason),'') end, reviewed_by=auth.uid(),reviewed_at=now()
+    rejection_reason=case when p_approve then null else nullif(trim(p_rejection_reason),'') end, reviewed_by=auth.uid(),reviewed_at=now(),updated_at=now()
     where id=p_order_id and status='pending';
   if not found then raise exception 'Only pending orders can be reviewed'; end if;
 end; $ln_review_order$;
@@ -1419,11 +1420,15 @@ begin
   if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
   if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
   if p_approve then
-    insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
+    if p_role='operator' then
+      insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
+    end if;
     insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,p_role,'active')
       on conflict(network_id,user_id) do update set role=excluded.role,status='active';
-    insert into public.store_memberships(store_id,user_id,role,status) values(v_store_id,v_req.applicant_user_id,case when p_role='viewer' then 'viewer' else 'manager' end,'active')
-      on conflict(store_id,user_id) do update set role=excluded.role,status='active';
+    if v_store_id is not null then
+      insert into public.store_memberships(store_id,user_id,role,status) values(v_store_id,v_req.applicant_user_id,'manager','active')
+        on conflict(store_id,user_id) do update set role='manager',status='active';
+    end if;
   end if;
   update public.store_access_requests set status=case when p_approve then 'approved' else 'rejected' end,
     review_note=nullif(trim(p_review_note),''),reviewed_by=auth.uid(),reviewed_at=now(),updated_at=now() where id=p_request_id;
@@ -1703,6 +1708,7 @@ begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   select network_id into v_network_id from public.stores where id=p_store_id and status='active';
   if v_network_id is null then raise exception 'Active store not found'; end if;
+  if not public.live_net_is_member(v_network_id) then raise exception 'Active network membership required'; end if;
   if not exists(select 1 from public.store_memberships where store_id=p_store_id and user_id=auth.uid() and status='active' and role in ('manager','operator')) then raise exception 'Store membership required'; end if;
   if p_receipt_number is null or length(trim(p_receipt_number))<2 or p_amount is null or p_amount<=0 then raise exception 'Invalid receipt details'; end if;
   if p_payment_method not in ('CASH','BANK_TRANSFER') then raise exception 'Unsupported payment method'; end if;
@@ -1746,5 +1752,48 @@ revoke all on function public.live_net_submit_store_payment(uuid,text,numeric,te
 revoke all on function public.live_net_review_store_payment(uuid,boolean,uuid,text) from public,anon;
 grant execute on function public.live_net_submit_store_payment(uuid,text,numeric,text,text,text,text) to authenticated;
 grant execute on function public.live_net_review_store_payment(uuid,boolean,uuid,text) to authenticated;
+
+commit;
+
+-- ============================================================
+-- supabase/fresh_start/012_realtime_publication.sql
+-- ============================================================
+-- LIVE NET: publish network-scoped business tables for authenticated Postgres Changes subscriptions.
+-- Depends on 001 through 011. RLS remains the authorization boundary.
+begin;
+
+do $ln_realtime_publication$
+declare
+  v_table text;
+  v_tables text[] := array[
+    'network_memberships',
+    'stores',
+    'financial_accounts',
+    'financial_transactions',
+    'financial_postings',
+    'inventory_items',
+    'stock_movements',
+    'card_products',
+    'card_batches',
+    'card_inventory_movements',
+    'card_sales',
+    'payment_receipts',
+    'maintenance_allocations',
+    'sync_events',
+    'store_access_requests',
+    'store_orders',
+    'card_store_movements',
+    'store_payment_submissions'
+  ];
+begin
+  if exists(select 1 from pg_publication where pubname='supabase_realtime') then
+    foreach v_table in array v_tables loop
+      if to_regclass('public.'||v_table) is not null
+         and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=v_table) then
+        execute format('alter publication supabase_realtime add table public.%I',v_table);
+      end if;
+    end loop;
+  end if;
+end; $ln_realtime_publication$;
 
 commit;
