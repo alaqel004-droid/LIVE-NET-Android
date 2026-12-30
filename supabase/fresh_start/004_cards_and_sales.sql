@@ -103,6 +103,7 @@ begin
     raise exception 'Active network membership required';
   end if;
   if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be positive'; end if;
+  if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   if p_payment_method not in ('cash','bank_transfer','electronic','other') then raise exception 'Invalid payment method'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
   select id into v_receipt_id from public.payment_receipts
@@ -150,6 +151,7 @@ declare
 begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   if p_quantity <= 0 or p_unit_cost < 0 then raise exception 'Invalid batch quantity or cost'; end if;
+  if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   if not exists (select 1 from public.card_products where id = p_product_id and network_id = p_network_id and is_active) then
     raise exception 'Card product not found or inactive';
   end if;
@@ -197,6 +199,7 @@ begin
   if not exists (select 1 from public.card_products where id = p_product_id and network_id = p_network_id and is_active) then
     raise exception 'Card product not found or inactive'; end if;
   if p_quantity <= 0 or p_unit_price < 0 then raise exception 'Invalid sale quantity or price'; end if;
+  if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
   select * into v_existing_sale from public.card_sales
     where network_id = p_network_id and idempotency_key = p_idempotency_key;
