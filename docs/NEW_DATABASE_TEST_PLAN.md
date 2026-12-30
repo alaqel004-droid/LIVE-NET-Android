@@ -12,6 +12,7 @@ Apply the numbered files in this exact order to a new, empty Supabase project:
 5. `005_device_sync.sql`
 6. `006_maintenance_allocation.sql`
 7. `007_integrity_and_append_only.sql`
+8. `008_management_rpcs.sql`
 
 Then run `tests/001_schema_smoke_test.sql`. The smoke test is read-only and verifies required tables, RLS enablement, and selected RPC signatures.
 
@@ -19,6 +20,7 @@ Then run `tests/001_schema_smoke_test.sql`. The smoke test is read-only and veri
 - Sign-up: a newly confirmed Auth user receives exactly one profile row.
 - Network bootstrap: creating a network creates its owner membership, settings row, general account, and maintenance/development account in one transaction.
 - Access isolation: a user outside a network cannot read its records or call its protected RPCs; viewer/operator/admin roles are tested separately.
+- Management RPCs: only administrators can create stores, inventory items, card products, and personal accounts; only owners can assign administrator access; store assignments require active network membership.
 - Stock ledger: opening, receipt, issue, and adjustment movements update balances correctly; negative stock and cross-network references are rejected.
 - Financial ledger: balanced postings succeed; unbalanced postings, inactive accounts, and cross-network accounts are rejected; posted records cannot be updated or deleted.
 - Cards: batch receipt and sale succeed; insufficient stock rolls back the sale; repeated idempotency keys with changed payloads are rejected; FIFO stock consumption is verified.
