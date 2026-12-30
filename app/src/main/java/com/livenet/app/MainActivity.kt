@@ -94,6 +94,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     LaunchedEffect(redirectUri) {
         val uri = redirectUri ?: return@LaunchedEffect
         if (uri.scheme == "livenet" && uri.host == "auth" && uri.path == "/callback") {
+            accessError = null
             runCatching { auth.completeEmailConfirmation(uri) }
                 .onSuccess { confirmed ->
                     session = confirmed
@@ -127,9 +128,20 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                 checkingSession -> Box(Modifier.fillMaxSize().background(Deep), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Cyan)
                 }
+                accessError != null -> AccessStatusScreen(
+                    title = "تعذر التحقق من الحساب",
+                    message = accessError!!,
+                    onSignOut = {
+                        session = null
+                        access = null
+                        accessError = null
+                        authScope.launch { auth.signOut() }
+                    }
+                )
                 session == null -> AuthScreen(
                     onResendConfirmation = { email -> auth.resendSignupConfirmation(email) },
                     onSignIn = { email, password ->
+                        accessError = null
                         val newSession = auth.signIn(email, password)
                         session = newSession
                         runCatching { auth.loadAccess(newSession) }
@@ -137,6 +149,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                             .onFailure { accessError = it.message ?: "تعذر التحقق من الصلاحيات" }
                     },
                     onSignUp = { fullName, email, password ->
+                        accessError = null
                         val newSession = auth.signUp(email, password, fullName)
                         if (newSession != null) {
                             session = newSession
@@ -146,11 +159,6 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                         }
                         newSession != null
                     }
-                )
-                accessError != null -> AccessStatusScreen(
-                    title = "تعذر التحقق من الحساب",
-                    message = accessError!!,
-                    onSignOut = { session = null; access = null; accessError = null; authScope.launch { auth.signOut() } }
                 )
                 access == null -> AccessStatusScreen(
                     title = "تعذر تحميل الصلاحيات",
