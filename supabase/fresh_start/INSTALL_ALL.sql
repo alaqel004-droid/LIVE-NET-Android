@@ -1480,6 +1480,9 @@ create table if not exists public.card_store_movements (
   unique(network_id,idempotency_key)
 );
 create index if not exists card_store_movements_store_idx on public.card_store_movements(store_id,product_id,created_at desc);
+drop trigger if exists card_store_movements_append_only on public.card_store_movements;
+create trigger card_store_movements_append_only before update or delete on public.card_store_movements
+for each row execute function public.live_net_reject_ledger_mutation();
 
 create or replace view public.card_store_balances with (security_invoker=true) as
 select m.network_id,m.store_id,m.product_id,
@@ -1529,18 +1532,21 @@ begin
   if v_role not in ('owner','admin','operator') or v_role is null then raise exception 'Role cannot sell cards'; end if;
   if v_role='operator' and not exists(select 1 from public.store_memberships where store_id=p_store_id and user_id=auth.uid() and status='active' and role in ('manager','operator')) then raise exception 'Operator is not assigned to this store'; end if;
   if p_quantity is null or p_quantity<=0 or p_unit_price is null or p_unit_price<0 or p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid card sale details'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(v_network_id::text||':sale:'||p_idempotency_key,0));
   perform pg_advisory_xact_lock(hashtextextended(v_network_id::text||':'||p_store_id::text||':'||p_product_id::text,0));
+  select id into v_sale_id from public.card_sales where network_id=v_network_id and idempotency_key=p_idempotency_key;
+  if v_sale_id is not null then
+    if not exists(select 1 from public.card_sales where id=v_sale_id and store_id=p_store_id and product_id=p_product_id
+      and quantity=p_quantity and unit_price=p_unit_price and status='completed') then
+      raise exception 'Sale key reused with different details';
+    end if;
+    return v_sale_id;
+  end if;
   select quantity_available into v_available from public.card_store_balances where store_id=p_store_id and product_id=p_product_id;
   if coalesce(v_available,0)<p_quantity then raise exception 'Insufficient store card stock'; end if;
   insert into public.card_sales(network_id,store_id,product_id,quantity,unit_price,idempotency_key,customer_reference,sold_by)
     values(v_network_id,p_store_id,p_product_id,p_quantity,p_unit_price,p_idempotency_key,nullif(trim(p_customer_reference),''),auth.uid())
-    on conflict(network_id,idempotency_key) do nothing returning id into v_sale_id;
-  if v_sale_id is null then
-    select id into v_sale_id from public.card_sales where network_id=v_network_id and idempotency_key=p_idempotency_key
-      and store_id=p_store_id and product_id=p_product_id and quantity=p_quantity and unit_price=p_unit_price;
-    if v_sale_id is null then raise exception 'Sale key reused with different details'; end if;
-    return v_sale_id;
-  end if;
+    returning id into v_sale_id;
   insert into public.card_store_movements(network_id,store_id,product_id,batch_id,movement_type,quantity,reference_id,idempotency_key,created_by)
   select v_network_id,p_store_id,p_product_id,x.batch_id,'sale',x.take,v_sale_id,
     'store-sale:'||md5(p_idempotency_key||':'||x.batch_id::text),auth.uid()
@@ -1578,12 +1584,14 @@ begin
   if v_cash_id is null then raise exception 'Network cash account is missing'; end if;
   if p_account_id=v_cash_id and p_entry_type not in ('INCOME','EXPENSE') then raise exception 'Choose a non-cash account for this entry type'; end if;
   if p_entry_type='INCOME' then
+    if v_account_type in ('expense') then raise exception 'Income cannot be posted to an expense account'; end if;
     if v_account_type='income' then v_income_id:=p_account_id; else
       select id into v_income_id from public.financial_accounts where network_id=v_network_id and account_type='income' and is_active order by created_at limit 1;
     end if;
     if v_income_id is null then raise exception 'Income account is missing'; end if;
     v_tx_type:='income';v_lines:=jsonb_build_array(jsonb_build_object('account_id',case when v_account_type='income' then v_cash_id else p_account_id end,'debit',p_amount,'credit',0),jsonb_build_object('account_id',v_income_id,'debit',0,'credit',p_amount));
   elsif p_entry_type='EXPENSE' then
+    if v_account_type in ('income') then raise exception 'Expense cannot be posted to an income account'; end if;
     if v_account_type='expense' then v_expense_id:=p_account_id; else
       select id into v_expense_id from public.financial_accounts where network_id=v_network_id and account_type='expense' and is_active order by created_at limit 1;
     end if;
