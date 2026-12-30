@@ -1092,14 +1092,14 @@ private fun UserManagementPage(
             if (members.isEmpty()) item { EmptyState("لا يوجد أعضاء إضافيون", "ستظهر هنا حسابات المستخدمين المعتمدين.") }
             else items(members.size) { index ->
                 val user = members[index]
-                val roleLabel = when (user.role) { "admin" -> "مدير الشبكة"; "operator" -> "مشغّل"; "viewer" -> "مشاهد"; else -> user.role }
+                val roleLabel = when (user.role) { "owner" -> "مالك الشبكة"; "admin" -> "مدير الشبكة"; "operator" -> "مشغّل"; "viewer" -> "مشاهد"; else -> user.role }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(user.fullName.ifBlank { "مستخدم" }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 9.sp)
                         Text(roleLabel + if (user.isActive) " • نشط" else " • موقوف", color = if (user.isActive) Green else Color(0xFFFFA3A3), fontSize = 9.sp)
                     }
-                    if (user.role != "admin" && user.isActive) {
+                    if (user.role !in listOf("admin", "owner") && user.isActive) {
                         Column(horizontalAlignment = Alignment.End) {
                             TextButton(onClick = {
                                 val nextRole = if (user.role == "operator") "viewer" else "operator"
