@@ -31,5 +31,5 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Run unit tests and compile debug APK
+      - name: Run unit tests, Android lint, and compile debug APK
         run: gradle testDebugUnitTest lintDebug assembleDebug
