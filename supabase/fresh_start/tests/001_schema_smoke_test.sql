@@ -1,0 +1,40 @@
+-- LIVE NET fresh-start schema smoke checks.
+-- Run only after applying 001 through 007 in numeric order.
+-- This script is read-only and creates no business or sample records.
+do $$
+declare
+  v_table text;
+  v_tables text[] := array[
+    'profiles','networks','network_memberships','network_settings','stores',
+    'financial_accounts','financial_transactions','financial_postings',
+    'inventory_items','stock_movements','card_products','card_batches',
+    'card_inventory_movements','card_sales','payment_receipts',
+    'registered_devices','sync_events','maintenance_allocations'
+  ];
+begin
+  foreach v_table in array v_tables loop
+    if to_regclass('public.' || v_table) is null then
+      raise exception 'Missing required table: public.%', v_table;
+    end if;
+    if not exists (
+      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relname = v_table and c.relrowsecurity
+    ) then
+      raise exception 'RLS is not enabled on public.%', v_table;
+    end if;
+  end loop;
+
+  if to_regprocedure('public.live_net_create_network(text,text)') is null then
+    raise exception 'Missing network creation RPC';
+  end if;
+  if to_regprocedure('public.live_net_post_financial_transaction(uuid,text,text,text,jsonb,text,timestamp with time zone)') is null then
+    raise exception 'Missing financial posting RPC';
+  end if;
+  if to_regprocedure('public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text)') is null then
+    raise exception 'Missing card payment RPC';
+  end if;
+  if to_regprocedure('public.live_net_revoke_device(uuid,uuid)') is null then
+    raise exception 'Missing device revocation RPC';
+  end if;
+  raise notice 'LIVE NET schema smoke checks passed.';
+end $$;
