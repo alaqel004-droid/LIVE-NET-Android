@@ -28,6 +28,12 @@ drop trigger if exists live_net_auth_user_created on auth.users;
 create trigger live_net_auth_user_created after insert on auth.users
 for each row execute function public.live_net_handle_new_auth_user();
 
+-- Backfill profiles for Auth users that existed before this fresh schema was installed.
+insert into public.profiles (id, display_name)
+select u.id, nullif(trim(u.raw_user_meta_data ->> 'display_name'), '')
+from auth.users u
+on conflict (id) do nothing;
+
 create table if not exists public.networks (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(trim(name)) between 2 and 120),
@@ -133,6 +139,19 @@ alter table public.stores enable row level security;
 alter table public.store_memberships enable row level security;
 alter table public.financial_accounts enable row level security;
 alter table public.audit_events enable row level security;
+
+drop trigger if exists profiles_touch_updated_at on public.profiles;
+create trigger profiles_touch_updated_at before update on public.profiles
+for each row execute function public.live_net_touch_updated_at();
+drop trigger if exists networks_touch_updated_at on public.networks;
+create trigger networks_touch_updated_at before update on public.networks
+for each row execute function public.live_net_touch_updated_at();
+drop trigger if exists stores_touch_updated_at on public.stores;
+create trigger stores_touch_updated_at before update on public.stores
+for each row execute function public.live_net_touch_updated_at();
+drop trigger if exists network_settings_touch_updated_at on public.network_settings;
+create trigger network_settings_touch_updated_at before update on public.network_settings
+for each row execute function public.live_net_touch_updated_at();
 
 create policy profiles_read_self on public.profiles for select to authenticated using (id = auth.uid());
 create policy profiles_update_self on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
