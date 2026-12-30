@@ -616,9 +616,9 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,name,account_type,is_active&order=created_at.asc",session.accessToken)
         val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance",session.accessToken)
-        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken)
+        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_accounts(account_type),financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken)
         val balanceMap=buildMap { for(i in 0 until balances.length()){val row=balances.getJSONObject(i);put(row.getString("account_id"),kotlin.math.round(row.optDouble("balance")*100).toLong())} }
-        val opened=buildSet { for(i in 0 until openings.length()) add(openings.getJSONObject(i).getString("account_id")) }
+        val opened=buildSet { for(i in 0 until openings.length()){val row=openings.getJSONObject(i);if(row.optJSONObject("financial_accounts")?.optString("account_type")!="network") add(row.getString("account_id"))} }
         val network=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
         val currency=if(network.length()>0) network.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
