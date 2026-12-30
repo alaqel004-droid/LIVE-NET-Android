@@ -13,6 +13,10 @@ Apply the numbered files in this exact order to a new, empty Supabase project:
 6. `006_maintenance_allocation.sql`
 7. `007_integrity_and_append_only.sql`
 8. `008_management_rpcs.sql`
+9. `009_store_operations.sql`
+10. `010_card_store_inventory.sql`
+11. `011_store_payments.sql`
+12. `012_realtime_publication.sql`
 
 Then run `tests/001_schema_smoke_test.sql`. The smoke test is read-only and verifies required tables, RLS enablement, and selected RPC signatures.
 
