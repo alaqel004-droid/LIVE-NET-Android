@@ -112,7 +112,7 @@ begin
   if p_amount is null or p_amount<=0 then raise exception 'Amount must be positive'; end if;
   select id into v_cash_id from public.financial_accounts where network_id=v_network_id and account_type='network' and is_active order by created_at limit 1;
   if v_cash_id is null then raise exception 'Network cash account is missing'; end if;
-  if p_account_id=v_cash_id then raise exception 'Choose an account other than the network cash account'; end if;
+  if p_account_id=v_cash_id and p_entry_type not in ('INCOME','EXPENSE') then raise exception 'Choose a non-cash account for this entry type'; end if;
   if p_entry_type='INCOME' then
     if v_account_type='income' then v_income_id:=p_account_id; else
       select id into v_income_id from public.financial_accounts where network_id=v_network_id and account_type='income' and is_active order by created_at limit 1;
