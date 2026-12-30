@@ -109,7 +109,7 @@ begin
 end; $ln_maintenance$;
 
 alter table public.maintenance_allocations enable row level security;
-create policy maintenance_allocations_read_member on public.maintenance_allocations for select to authenticated using (public.live_net_is_member(network_id));
+create policy maintenance_allocations_read_member on public.maintenance_allocations for select to authenticated using (public.live_net_can_access_operations(network_id));
 revoke all on function public.live_net_allocate_maintenance_fund(uuid,uuid,uuid,numeric,text,date,date) from public, anon;
 grant execute on function public.live_net_allocate_maintenance_fund(uuid,uuid,uuid,numeric,text,date,date) to authenticated;
 grant select on public.maintenance_allocations to authenticated;
