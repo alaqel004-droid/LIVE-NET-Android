@@ -9,6 +9,7 @@ Use **INSTALL_ALL.sql** for a single ordered installation. It contains migration
 - [Open consolidated installation SQL](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/supabase/fresh_start/INSTALL_ALL.sql)
 - [Read the database blueprint](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/docs/NEW_DATABASE_BLUEPRINT.md)
 - [Read the validation plan](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/docs/NEW_DATABASE_TEST_PLAN.md)
+- [Read current integration status](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/docs/INTEGRATION_STATUS.md)
 - [Read the read-only schema smoke test](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/supabase/fresh_start/tests/001_schema_smoke_test.sql)
 
 ## Supabase steps
