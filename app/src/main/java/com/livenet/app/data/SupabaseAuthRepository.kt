@@ -716,7 +716,7 @@ class SupabaseAuthRepository(context: Context) {
                     description = row.optString("item_description"),
                     quantity = row.optInt("quantity"),
                     totalMinor = kotlin.math.round(row.optDouble("total_amount") * 100.0).toLong(),
-                    status = row.optString("status"),
+                    status = row.optString("status").uppercase(),
                     createdAt = row.optString("created_at"),
                     rejectionReason = row.optString("rejection_reason")
                 ))
@@ -742,7 +742,7 @@ class SupabaseAuthRepository(context: Context) {
                     description = row.optString("item_description"),
                     quantity = row.optInt("quantity"),
                     totalMinor = kotlin.math.round(row.optDouble("total_amount") * 100.0).toLong(),
-                    status = row.optString("status"),
+                    status = row.optString("status").uppercase(),
                     createdAt = row.optString("created_at"),
                     rejectionReason = row.optString("rejection_reason")
                 ))
