@@ -60,6 +60,7 @@ declare
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if p_quantity is null or p_quantity <= 0 then raise exception 'Quantity must be greater than zero'; end if;
+  if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   if p_movement_type not in ('opening','receipt','issue','adjustment_in','adjustment_out') then
     raise exception 'Unsupported stock movement type';
   end if;
@@ -80,10 +81,15 @@ begin
     raise exception 'Role cannot post stock movements';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_store_id::text || ':' || p_item_id::text, 0));
-  if exists (select 1 from public.stock_movements
-      where network_id = v_network_id and idempotency_key = p_idempotency_key) then
-    select id into v_movement_id from public.stock_movements
-      where network_id = v_network_id and idempotency_key = p_idempotency_key;
+  select id into v_movement_id from public.stock_movements
+    where network_id = v_network_id and idempotency_key = p_idempotency_key;
+  if v_movement_id is not null then
+    if not exists (select 1 from public.stock_movements where id = v_movement_id
+      and store_id = p_store_id and item_id = p_item_id and movement_type = p_movement_type
+      and quantity = p_quantity and reference is not distinct from p_reference
+      and notes is not distinct from p_notes) then
+      raise exception 'Stock movement idempotency key was reused with different details';
+    end if;
     return v_movement_id;
   end if;
   select coalesce(sum(case when movement_type in ('opening','receipt','adjustment_in') then quantity
