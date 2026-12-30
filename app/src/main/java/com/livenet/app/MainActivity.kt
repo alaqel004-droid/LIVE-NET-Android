@@ -256,7 +256,6 @@ private fun ViewerPortalPage(
     }
     LaunchedEffect(networkId) { refresh() }
     LiveNetRealtimeRefresh(networkId) { refresh() }
-    LiveNetRealtimeRefresh(networkId) { refresh() }
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -2016,6 +2015,7 @@ private fun OrderManagementPage(
         }
     }
     LaunchedEffect(networkId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
 
     val visible = when (filter) {
         "PENDING" -> orders.filter { it.status == "PENDING" }
