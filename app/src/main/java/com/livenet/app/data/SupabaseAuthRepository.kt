@@ -671,10 +671,12 @@ class SupabaseAuthRepository(context: Context) {
         callRpc("live_net_reverse_financial_transaction",session,JSONObject().put("p_transaction_id",entryId).put("p_reason",reason.trim()))
 
     suspend fun postFinancialEntry(session: LiveNetSession, accountId: String, entryType: String, amountMinor: Long, description: String, clientEntryId: String) =
-        callRpc("live_net_post_account_entry",session,JSONObject()
-            .put("p_account_id",accountId).put("p_entry_type",entryType)
-            .put("p_amount",java.math.BigDecimal.valueOf(amountMinor,2)).put("p_description",description.trim())
-            .put("p_idempotency_key",clientEntryId))
+        callRpc("post_financial_entry", session, JSONObject()
+            .put("p_account_id", accountId)
+            .put("p_entry_type", entryType)
+            .put("p_amount_minor", amountMinor)
+            .put("p_description", description.trim())
+            .put("p_client_entry_id", clientEntryId))
 
     suspend fun fetchNetworkStores(
         session: LiveNetSession,
