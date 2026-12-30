@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.TimeUnit
 
 private val Deep = Color(0xFF07172D)
@@ -45,18 +46,27 @@ private val navItems = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val authRedirect = MutableStateFlow<android.net.Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        authRedirect.value = intent?.data
         window.statusBarColor = android.graphics.Color.rgb(7, 23, 45)
         window.navigationBarColor = android.graphics.Color.rgb(11, 32, 59)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = 0
-        setContent { LiveNetApp() }
+        setContent { LiveNetApp(authRedirect) }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        authRedirect.value = intent.data
     }
 }
 
 @Composable
-private fun LiveNetApp() {
+private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     var page by remember { mutableStateOf("home") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val auth = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
@@ -65,6 +75,22 @@ private fun LiveNetApp() {
     var access by remember { mutableStateOf<com.livenet.app.data.LiveNetAccess?>(null) }
     var checkingSession by remember { mutableStateOf(true) }
     var accessError by remember { mutableStateOf<String?>(null) }
+
+    val redirectUri by authRedirect.collectAsState()
+    LaunchedEffect(redirectUri) {
+        val uri = redirectUri ?: return@LaunchedEffect
+        if (uri.scheme == "livenet" && uri.host == "auth" && uri.path == "/callback") {
+            runCatching { auth.completeEmailConfirmation(uri) }
+                .onSuccess { confirmed ->
+                    session = confirmed
+                    runCatching { auth.loadAccess(confirmed) }
+                        .onSuccess { access = it; accessError = null }
+                        .onFailure { accessError = it.message ?: "تم تأكيد البريد، لكن تعذر تحميل الصلاحيات" }
+                }
+                .onFailure { accessError = it.message ?: "تعذر تأكيد البريد الإلكتروني" }
+            authRedirect.value = null
+        }
+    }
 
     LaunchedEffect(access?.networkId) {
         access?.networkId?.let { schedulePeriodicSync(context.applicationContext, it) }
