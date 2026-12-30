@@ -12,14 +12,25 @@ android {
         applicationId = "com.livenet.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = maxOf(4, System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4)
+        versionName = "1.2.1"
         buildConfigField("String", "SUPABASE_URL", "\"https://birdirqxcoclpzsucofd.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_4t2Tusg9RLh_-N1Xti_0ag_TXmGNaOm\"")
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("LIVENET_KEYSTORE_PATH")
+            storeFile = keystorePath?.let { file(it) }
+            storePassword = System.getenv("LIVENET_STORE_PASSWORD")
+            keyAlias = System.getenv("LIVENET_KEY_ALIAS")
+            keyPassword = System.getenv("LIVENET_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
