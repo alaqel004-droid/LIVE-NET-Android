@@ -2188,7 +2188,7 @@ private fun StorePortalPage(
         }
     }
     LaunchedEffect(storeId) {
-        database.cacheStore(storeId, storeName, System.currentTimeMillis())
+        database.cacheStore(networkId, storeId, storeName, System.currentTimeMillis())
         refresh()
         schedulePeriodicSync(context.applicationContext, networkId)
     }
@@ -2368,7 +2368,7 @@ private fun StorePortalPage(
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String, session: com.livenet.app.data.LiveNetSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
-    var stores by remember { mutableStateOf(database.listActiveStores()) }
+    var stores by remember { mutableStateOf(database.listActiveStores(networkId)) }
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var contactName by remember { mutableStateOf("") }
@@ -2390,9 +2390,9 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
             runCatching { api.fetchNetworkStores(session, networkId) }
                 .onSuccess { remote ->
                     remote.forEach { store ->
-                        database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
+                        database.upsertStoreFromServer(networkId, store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
                     }
-                    stores = database.listActiveStores()
+                    stores = database.listActiveStores(networkId)
                 }
                 .onFailure { error = it.message ?: "تعذر تحديث البقالات من الخادم" }
             runCatching { api.fetchNetworkStoreApplications(session, networkId) }
@@ -2443,9 +2443,9 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                                         .onSuccess {
                                             applications = api.fetchNetworkStoreApplications(session, networkId)
                                             api.fetchNetworkStores(session, networkId).forEach { store ->
-                                                database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
+                                                database.upsertStoreFromServer(networkId, store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
                                             }
-                                            stores = database.listActiveStores()
+                                            stores = database.listActiveStores(networkId)
                                         }
                                         .onFailure { applicationError = it.message ?: "تعذر اعتماد الطلب" }
                                     reviewingId = null
@@ -2489,7 +2489,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     }
                     IconButton(onClick = {
                         if (database.archiveStore(networkId, store.id, System.currentTimeMillis())) {
-                            stores = database.listActiveStores()
+                            stores = database.listActiveStores(networkId)
                             pendingCount = database.pendingSyncCount(networkId)
                             scheduleImmediateSync(context.applicationContext, networkId)
                         }
@@ -2558,7 +2558,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                 runCatching {
                     database.createStore(networkId, name, contactName, phone, System.currentTimeMillis())
                 }.onSuccess {
-                    stores = database.listActiveStores()
+                    stores = database.listActiveStores(networkId)
                     pendingCount = database.pendingSyncCount(networkId)
                     showAdd = false
                     scheduleImmediateSync(context.applicationContext, networkId)
