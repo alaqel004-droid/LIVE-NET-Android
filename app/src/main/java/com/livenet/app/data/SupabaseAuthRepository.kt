@@ -179,37 +179,43 @@ class SupabaseAuthRepository(context: Context) {
     fun currentSession(): LiveNetSession? = sessions.read()
 
     suspend fun loadAccess(session: LiveNetSession): LiveNetAccess = withContext(Dispatchers.IO) {
-        val profileJson = get(
-            "rest/v1/user_profiles?user_id=eq.${session.userId}&select=role,is_active",
+        val profiles = get(
+            "rest/v1/profiles?id=eq.${session.userId}&select=id,display_name,phone",
             session.accessToken
         )
-        if (profileJson.length() == 0) throw IllegalStateException("ملف المستخدم غير متاح")
-        val profile = profileJson.getJSONObject(0)
+        if (profiles.length() == 0) throw IllegalStateException("ملف المستخدم غير متاح في قاعدة LIVE NET الجديدة")
         val memberships = get(
-            "rest/v1/network_members?user_id=eq.${session.userId}&select=network_id,member_role,networks(name,currency_code,timezone)",
+            "rest/v1/network_memberships?user_id=eq.${session.userId}&status=eq.active&select=network_id,role,networks(name,currency_code,network_settings(settings))&order=created_at.asc&limit=1",
             session.accessToken
         )
         val membership = if (memberships.length() > 0) memberships.getJSONObject(0) else null
-        val storeMemberships = if (membership == null && profile.optString("role") == "store_user") {
-            get(
-                "rest/v1/store_members?user_id=eq.${session.userId}&select=store_id,member_role,stores(network_id,name,networks(name,currency_code,timezone))",
-                session.accessToken
-            )
-        } else org.json.JSONArray()
-        val storeMembership = if (storeMemberships.length() > 0) storeMemberships.getJSONObject(0) else null
         val network = membership?.optJSONObject("networks")
+        val networkSettings = network?.optJSONArray("network_settings")?.optJSONObject(0)
+            ?: network?.optJSONObject("network_settings")
+        val settings = networkSettings?.optJSONObject("settings")
+        val storeRows = if (membership != null) get(
+            "rest/v1/store_memberships?user_id=eq.${session.userId}&status=eq.active&stores.network_id=eq.${membership.optString("network_id")}&select=store_id,role,stores(network_id,name)&order=created_at.asc&limit=1",
+            session.accessToken
+        ) else org.json.JSONArray()
+        val storeMembership = if (storeRows.length() > 0) storeRows.getJSONObject(0) else null
         val store = storeMembership?.optJSONObject("stores")
-        val storeNetwork = store?.optJSONObject("networks")
+        val networkRole = membership?.optString("role").orEmpty()
+        val memberRole = when (networkRole) {
+            "owner", "admin" -> "admin"
+            "operator" -> "operator"
+            "viewer" -> "viewer"
+            else -> null
+        }
         LiveNetAccess(
-            profile.optString("role", "pending"),
-            profile.optBoolean("is_active", false),
-            membership?.optString("network_id") ?: store?.optString("network_id"),
-            network?.optString("name") ?: storeNetwork?.optString("name"),
-            membership?.optString("member_role") ?: storeMembership?.optString("member_role"),
-            network?.optString("currency_code") ?: storeNetwork?.optString("currency_code"),
-            network?.optString("timezone") ?: storeNetwork?.optString("timezone"),
-            storeMembership?.optString("store_id"),
-            store?.optString("name")
+            profileRole = if (membership == null) "pending" else if (storeMembership != null) "store_user" else "network_user",
+            isActive = true,
+            networkId = membership?.optString("network_id"),
+            networkName = network?.optString("name"),
+            memberRole = memberRole,
+            currencyCode = network?.optString("currency_code")?.ifBlank { "SAR" },
+            timezone = settings?.optString("timezone")?.ifBlank { "Asia/Riyadh" } ?: "Asia/Riyadh",
+            storeId = storeMembership?.optString("store_id"),
+            storeName = store?.optString("name")
         )
     }
 
@@ -785,28 +791,18 @@ class SupabaseAuthRepository(context: Context) {
     ): JSONObject = withContext(Dispatchers.IO) {
         require(networkName.trim().length >= 2) { "أدخل اسم الشبكة" }
         require(currencyCode.trim().matches(Regex("[A-Za-z]{3}"))) { "أدخل رمز عملة صحيحاً من ثلاثة أحرف" }
-        val request = Request.Builder()
-            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/bootstrap_first_network")
-            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Authorization", "Bearer " + session.accessToken)
-            .addHeader("Content-Type", "application/json")
-            .post(JSONObject()
-                .put("p_network_name", networkName.trim())
-                .put("p_currency_code", currencyCode.trim().uppercase())
-                .put("p_timezone", timezone.trim())
-                .toString().toRequestBody(jsonType))
-            .build()
-        client.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val message = runCatching {
-                    val error = JSONObject(raw)
-                    error.optString("message").ifBlank { error.optString("details") }
-                }.getOrNull().orEmpty()
-                throw IllegalStateException(message.ifBlank { "تعذر تهيئة الشبكة (HTTP ${response.code})" })
-            }
-            JSONObject(raw)
-        }
+        val created = callRpc("live_net_create_network", session, JSONObject()
+            .put("p_name", networkName.trim())
+            .put("p_currency_code", currencyCode.trim().uppercase()))
+        val networkId = created.optString("value").ifBlank { created.optString("live_net_create_network") }
+        require(networkId.isNotBlank()) { "لم يُرجع الخادم معرّف الشبكة الجديدة" }
+        callRpc("live_net_update_network_settings", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_maintenance_percent", JSONObject.NULL)
+            .put("p_personal_split_a", JSONObject.NULL)
+            .put("p_personal_split_b", JSONObject.NULL)
+            .put("p_settings", JSONObject().put("timezone", timezone.trim().ifBlank { "Asia/Riyadh" })))
+        JSONObject().put("network_id", networkId)
     }
 
     suspend fun signUp(email: String, password: String, fullName: String): LiveNetSession? = withContext(Dispatchers.IO) {
