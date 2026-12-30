@@ -17,4 +17,12 @@ internal object LiveNetSyncPolicy {
 
     fun supportsFinancialEntry(entryType: String): Boolean =
         entryType in supportedFinancialEntryTypes
+
+    fun isValidFinancialEntryPayload(
+        entryType: String,
+        accountId: String,
+        amountMinor: Long,
+        entityId: String
+    ): Boolean = supportsFinancialEntry(entryType) &&
+        accountId.isNotBlank() && amountMinor > 0L && entityId.isNotBlank()
 }
