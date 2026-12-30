@@ -12,7 +12,7 @@ import java.util.UUID
  * are recorded as reversal entries. Pending cloud writes remain in sync_outbox.
  */
 class LiveNetLocalDatabase(context: Context) :
-    SQLiteOpenHelper(context, "livenet_local.db", null, 3) {
+    SQLiteOpenHelper(context, "livenet_local.db", null, 4) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -21,18 +21,18 @@ class LiveNetLocalDatabase(context: Context) :
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE stores (
-            id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL,
+            id TEXT PRIMARY KEY NOT NULL, network_id TEXT, name TEXT NOT NULL,
             contact_name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL, archived_at INTEGER)""")
         db.execSQL("""CREATE TABLE orders (
-            id TEXT PRIMARY KEY NOT NULL, store_id TEXT NOT NULL,
+            id TEXT PRIMARY KEY NOT NULL, network_id TEXT, store_id TEXT NOT NULL,
             item_description TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0),
             total_minor INTEGER NOT NULL CHECK(total_minor >= 0),
             status TEXT NOT NULL CHECK(status IN ('PENDING','APPROVED','REJECTED')),
             created_at INTEGER NOT NULL, reviewed_at INTEGER, reviewed_by TEXT,
             rejection_reason TEXT, FOREIGN KEY(store_id) REFERENCES stores(id))""")
         db.execSQL("""CREATE TABLE financial_entries (
-            id TEXT PRIMARY KEY NOT NULL, account_key TEXT NOT NULL,
+            id TEXT PRIMARY KEY NOT NULL, network_id TEXT, account_key TEXT NOT NULL,
             entry_type TEXT NOT NULL CHECK(entry_type IN
               ('INCOME','EXPENSE','TRANSFER','REVERSAL','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL')),
             amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
@@ -48,6 +48,9 @@ class LiveNetLocalDatabase(context: Context) :
         db.execSQL("CREATE INDEX idx_financial_account_created ON financial_entries(account_key, created_at)")
         db.execSQL("CREATE INDEX idx_outbox_created ON sync_outbox(created_at)")
         db.execSQL("CREATE INDEX idx_outbox_network_created ON sync_outbox(network_id, created_at)")
+        db.execSQL("CREATE INDEX idx_stores_network_active ON stores(network_id, archived_at)")
+        db.execSQL("CREATE INDEX idx_orders_network_status_created ON orders(network_id, status, created_at)")
+        db.execSQL("CREATE INDEX idx_financial_network_account_created ON financial_entries(network_id, account_key, created_at)")
         createFinancialImmutabilityTriggers(db)
     }
 
@@ -57,6 +60,14 @@ class LiveNetLocalDatabase(context: Context) :
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE sync_outbox ADD COLUMN network_id TEXT")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_network_created ON sync_outbox(network_id, created_at)")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE stores ADD COLUMN network_id TEXT")
+            db.execSQL("ALTER TABLE orders ADD COLUMN network_id TEXT")
+            db.execSQL("ALTER TABLE financial_entries ADD COLUMN network_id TEXT")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_stores_network_active ON stores(network_id, archived_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_orders_network_status_created ON orders(network_id, status, created_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_financial_network_account_created ON financial_entries(network_id, account_key, created_at)")
         }
     }
 
@@ -85,7 +96,7 @@ class LiveNetLocalDatabase(context: Context) :
             .put("contact_name", contactName.trim()).put("phone", phone.trim()).toString()
         inTransaction { db ->
             db.insertOrThrow("stores", null, ContentValues().apply {
-                put("id", id); put("name", name.trim()); put("contact_name", contactName.trim())
+                put("id", id); put("network_id", networkId); put("name", name.trim()); put("contact_name", contactName.trim())
                 put("phone", phone.trim()); put("created_at", now)
             })
             enqueue(db, networkId, "store", id, "UPSERT", payload, now)
@@ -96,7 +107,8 @@ class LiveNetLocalDatabase(context: Context) :
     data class StoreSummary(val id: String, val name: String, val contactName: String, val phone: String, val createdAt: Long)
 
     /** Merge a cloud store into the local cache without replacing rows referenced by orders. */
-    fun upsertStoreFromServer(storeId: String, name: String, contactName: String, phone: String, archived: Boolean, now: Long) {
+    fun upsertStoreFromServer(networkId: String, storeId: String, name: String, contactName: String, phone: String, archived: Boolean, now: Long) {
+        require(networkId.isNotBlank() && storeId.isNotBlank())
         val values = ContentValues().apply {
             put("name", name)
             put("contact_name", contactName)
@@ -105,13 +117,15 @@ class LiveNetLocalDatabase(context: Context) :
         }
         inTransaction { db ->
             val hasPendingLocalChange = db.rawQuery(
-                "SELECT 1 FROM sync_outbox WHERE entity_type='store' AND entity_id=? LIMIT 1",
-                arrayOf(storeId)
+                "SELECT 1 FROM sync_outbox WHERE network_id=? AND entity_type='store' AND entity_id=? LIMIT 1",
+                arrayOf(networkId, storeId)
             ).use { it.moveToFirst() }
             if (!hasPendingLocalChange) {
-                val changed = db.update("stores", values, "id=?", arrayOf(storeId))
+                values.put("network_id", networkId)
+                val changed = db.update("stores", values, "id=? AND (network_id=? OR network_id IS NULL)", arrayOf(storeId, networkId))
                 if (changed == 0) {
                     values.put("id", storeId)
+                    values.put("network_id", networkId)
                     values.put("created_at", now)
                     db.insertOrThrow("stores", null, values)
                 }
@@ -120,11 +134,12 @@ class LiveNetLocalDatabase(context: Context) :
     }
 
     /** Active stores are read from the same durable database used by the sync outbox. */
-    fun listActiveStores(): List<StoreSummary> {
+    fun listActiveStores(networkId: String): List<StoreSummary> {
+        require(networkId.isNotBlank())
         val result = mutableListOf<StoreSummary>()
         readableDatabase.rawQuery(
-            "SELECT id, name, contact_name, phone, created_at FROM stores WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE, created_at",
-            null
+            "SELECT id, name, contact_name, phone, created_at FROM stores WHERE network_id=? AND archived_at IS NULL ORDER BY name COLLATE NOCASE, created_at",
+            arrayOf(networkId)
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result += StoreSummary(
@@ -154,16 +169,19 @@ class LiveNetLocalDatabase(context: Context) :
     }
 
     /** Cache the authenticated store identity locally without creating an admin store write. */
-    fun cacheStore(storeId: String, name: String, now: Long) {
+    fun cacheStore(networkId: String, storeId: String, name: String, now: Long) {
+        require(networkId.isNotBlank())
         require(storeId.isNotBlank() && name.isNotBlank())
         writableDatabase.insertWithOnConflict("stores", null, ContentValues().apply {
             put("id", storeId)
+            put("network_id", networkId)
             put("name", name)
             put("contact_name", "")
             put("phone", "")
             put("created_at", now)
             putNull("archived_at")
         }, SQLiteDatabase.CONFLICT_IGNORE)
+        writableDatabase.execSQL("UPDATE stores SET network_id=? WHERE id=? AND network_id IS NULL", arrayOf(networkId, storeId))
     }
 
     fun createOrder(networkId: String, storeId: String, description: String, quantity: Int, totalMinor: Long, now: Long): String {
@@ -175,7 +193,7 @@ class LiveNetLocalDatabase(context: Context) :
             .put("total_minor", totalMinor).put("status", "PENDING").put("created_at", now).toString()
         inTransaction { db ->
             db.insertOrThrow("orders", null, ContentValues().apply {
-                put("id", id); put("store_id", storeId); put("item_description", description.trim())
+                put("id", id); put("network_id", networkId); put("store_id", storeId); put("item_description", description.trim())
                 put("quantity", quantity); put("total_minor", totalMinor)
                 put("status", "PENDING"); put("created_at", now)
             })
@@ -190,15 +208,16 @@ class LiveNetLocalDatabase(context: Context) :
         val rejectionReason: String
     )
 
-    fun listOrders(status: String? = null): List<OrderSummary> {
+    fun listOrders(networkId: String, status: String? = null): List<OrderSummary> {
+        require(networkId.isNotBlank())
         require(status == null || status in setOf("PENDING", "APPROVED", "REJECTED"))
         val rows = mutableListOf<OrderSummary>()
-        val filter = if (status == null) "" else "WHERE o.status=?"
+        val filter = if (status == null) "WHERE o.network_id=?" else "WHERE o.network_id=? AND o.status=?"
         val sql = """SELECT o.id, o.store_id, s.name, o.item_description, o.quantity,
             o.total_minor, o.status, o.created_at, COALESCE(o.rejection_reason, '')
             FROM orders o INNER JOIN stores s ON s.id=o.store_id $filter
             ORDER BY o.created_at DESC"""
-        readableDatabase.rawQuery(sql, if (status == null) null else arrayOf(status)).use { c ->
+        readableDatabase.rawQuery(sql, if (status == null) arrayOf(networkId) else arrayOf(networkId, status)).use { c ->
             while (c.moveToNext()) rows += OrderSummary(
                 c.getString(0), c.getString(1), c.getString(2), c.getString(3),
                 c.getInt(4), c.getLong(5), c.getString(6), c.getLong(7), c.getString(8)
@@ -217,7 +236,7 @@ class LiveNetLocalDatabase(context: Context) :
             changed = db.update("orders", ContentValues().apply {
                 put("status", status); put("reviewed_at", now); put("reviewed_by", reviewerId)
                 put("rejection_reason", if (approved) "" else reason.trim())
-            }, "id=? AND status='PENDING'", arrayOf(orderId))
+            }, "id=? AND network_id=? AND status='PENDING'", arrayOf(orderId, networkId))
             if (changed == 1) {
                 val payload = JSONObject().put("id", orderId).put("status", status)
                     .put("reviewed_by", reviewerId).put("reviewed_at", now)
@@ -245,7 +264,7 @@ class LiveNetLocalDatabase(context: Context) :
             .put("related_entry_id", relatedEntryId).toString()
         inTransaction { db ->
             db.insertOrThrow("financial_entries", null, ContentValues().apply {
-                put("id", id); put("account_key", accountKey); put("entry_type", type)
+                put("id", id); put("network_id", networkId); put("account_key", accountKey); put("entry_type", type)
                 put("amount_minor", amountMinor); put("currency_code", currencyCode)
                 put("description", description); put("related_entry_id", relatedEntryId)
                 put("created_by", createdBy); put("created_at", now)
