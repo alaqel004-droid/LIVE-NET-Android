@@ -2349,3 +2349,910 @@ revoke all on function public.list_active_networks() from public, anon;
 grant execute on function public.list_active_networks() to authenticated;
 
 commit;
+
+-- ===== 017_financial_entry_posting.sql =====
+-- LIVE NET migration 017: idempotent, validated financial ledger posting.
+-- All financial writes remain server-side and append-only.
+begin;
+
+create unique index if not exists financial_entries_client_reference_unique
+on public.financial_entries(network_id, reference_id)
+where reference_type = 'client_entry' and reference_id is not null;
+
+create or replace function public.post_financial_entry(
+  p_account_id uuid,
+  p_entry_type text,
+  p_amount_minor bigint,
+  p_description text,
+  p_client_entry_id uuid
+)
+returns public.financial_entries
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_account public.financial_accounts;
+  v_result public.financial_entries;
+  v_existing public.financial_entries;
+begin
+  if (select auth.uid()) is null then
+    raise exception 'AUTHENTICATION_REQUIRED';
+  end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then
+    raise exception 'INVALID_AMOUNT';
+  end if;
+  if p_entry_type is null or p_entry_type not in ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL') then
+    raise exception 'INVALID_FINANCIAL_ENTRY_TYPE';
+  end if;
+  if p_client_entry_id is null then
+    raise exception 'CLIENT_ENTRY_ID_REQUIRED';
+  end if;
+  if length(trim(coalesce(p_description,''))) < 2 then
+    raise exception 'DESCRIPTION_REQUIRED';
+  end if;
+
+  select * into v_account
+  from public.financial_accounts
+  where id = p_account_id
+  for update;
+  if not found then raise exception 'ACCOUNT_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_account.network_id) then
+    raise exception 'NOT_AUTHORIZED';
+  end if;
+  if not v_account.is_active then raise exception 'ACCOUNT_NOT_ACTIVE'; end if;
+
+  if v_account.account_type = 'personal'
+     and p_entry_type not in ('PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL') then
+    raise exception 'PERSONAL_ACCOUNT_ENTRY_TYPE_REQUIRED';
+  end if;
+  if v_account.account_type <> 'personal'
+     and p_entry_type in ('PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL') then
+    raise exception 'PERSONAL_ENTRY_REQUIRES_PERSONAL_ACCOUNT';
+  end if;
+
+  select * into v_existing
+  from public.financial_entries
+  where network_id = v_account.network_id
+    and reference_type = 'client_entry'
+    and reference_id = p_client_entry_id;
+  if found then
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.account_id <> p_account_id
+       or v_existing.entry_type <> p_entry_type
+       or v_existing.amount_minor <> p_amount_minor
+       or v_existing.description <> trim(p_description) then
+      raise exception 'CLIENT_ENTRY_ID_REUSED_WITH_DIFFERENT_DATA';
+    end if;
+    return v_existing;
+  end if;
+
+  insert into public.financial_entries(
+    network_id, account_id, entry_type, amount_minor, currency_code,
+    description, reference_type, reference_id, created_by
+  ) values (
+    v_account.network_id, v_account.id, p_entry_type, p_amount_minor,
+    v_account.currency_code, trim(p_description), 'client_entry',
+    p_client_entry_id, (select auth.uid())
+  )
+  on conflict (network_id, reference_id)
+    where reference_type = 'client_entry' and reference_id is not null
+  do nothing
+  returning * into v_result;
+
+  if not found then
+    select * into v_existing
+    from public.financial_entries
+    where network_id = v_account.network_id
+      and reference_type = 'client_entry'
+      and reference_id = p_client_entry_id;
+    if not found then raise exception 'CLIENT_ENTRY_RETRY_LOOKUP_FAILED'; end if;
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.account_id <> p_account_id
+       or v_existing.entry_type <> p_entry_type
+       or v_existing.amount_minor <> p_amount_minor
+       or v_existing.description <> trim(p_description) then
+      raise exception 'CLIENT_ENTRY_ID_REUSED_WITH_DIFFERENT_DATA';
+    end if;
+    return v_existing;
+  end if;
+
+  insert into public.audit_log(
+    network_id, actor_user_id, action, entity_type, entity_id, details
+  ) values (
+    v_account.network_id, (select auth.uid()), 'FINANCIAL_ENTRY_POSTED',
+    'financial_entry', v_result.id,
+    jsonb_build_object(
+      'account_id', v_account.id,
+      'entry_type', p_entry_type,
+      'amount_minor', p_amount_minor,
+      'client_entry_id', p_client_entry_id
+    )
+  );
+
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.post_financial_entry(uuid,text,bigint,text,uuid) from public, anon;
+grant execute on function public.post_financial_entry(uuid,text,bigint,text,uuid) to authenticated;
+
+commit;
+
+-- ===== 018_maintenance_profit_allocation.sql =====
+-- LIVE NET migration 018: period-based allocation of realized network profit.
+-- Allocation is explicit at period close; it never assumes an equal personal split.
+begin;
+
+create table if not exists public.maintenance_fund_allocations (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  period_start date not null,
+  period_end date not null,
+  profit_minor bigint not null,
+  allocation_percent numeric(5,2) not null check (allocation_percent >= 0 and allocation_percent <= 100),
+  amount_minor bigint not null check (amount_minor >= 0),
+  source_account_id uuid not null references public.financial_accounts(id) on delete restrict,
+  destination_account_id uuid not null references public.financial_accounts(id) on delete restrict,
+  transfer_out_entry_id uuid references public.financial_entries(id) on delete restrict,
+  transfer_in_entry_id uuid references public.financial_entries(id) on delete restrict,
+  created_by uuid not null references auth.users(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  check (period_end >= period_start),
+  unique (network_id, period_start, period_end)
+);
+
+alter table public.maintenance_fund_allocations enable row level security;
+drop policy if exists maintenance_allocations_admin_read on public.maintenance_fund_allocations;
+create policy maintenance_allocations_admin_read
+on public.maintenance_fund_allocations for select to authenticated
+using (public.is_network_admin(network_id));
+grant select on public.maintenance_fund_allocations to authenticated;
+
+create or replace function public.allocate_maintenance_fund_profit(
+  p_network_id uuid,
+  p_period_start date,
+  p_period_end date
+)
+returns public.maintenance_fund_allocations
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_percent numeric(5,2);
+  v_profit numeric;
+  v_timezone text;
+  v_amount bigint;
+  v_source public.financial_accounts;
+  v_destination public.financial_accounts;
+  v_out_id uuid;
+  v_in_id uuid;
+  v_result public.maintenance_fund_allocations;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_period_start is null or p_period_end is null or p_period_end < p_period_start then
+    raise exception 'INVALID_ALLOCATION_PERIOD';
+  end if;
+
+  -- Serialize all allocation attempts for a network so overlapping ranges cannot race.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_network_id::text || ':maintenance-allocation', 0)
+  );
+
+  select maintenance_fund_percent into v_percent
+  from public.network_settings
+  where network_id = p_network_id
+  for update;
+  if not found then raise exception 'NETWORK_SETTINGS_NOT_FOUND'; end if;
+
+  select timezone into v_timezone
+  from public.networks
+  where id = p_network_id and is_active;
+  if not found then raise exception 'NETWORK_NOT_ACTIVE'; end if;
+
+  if p_period_end >= (now() at time zone v_timezone)::date then
+    raise exception 'MAINTENANCE_PERIOD_NOT_CLOSED';
+  end if;
+
+  if exists (
+    select 1 from public.maintenance_fund_allocations
+    where network_id = p_network_id
+      and period_start <= p_period_end
+      and period_end >= p_period_start
+  ) then raise exception 'MAINTENANCE_PERIOD_OVERLAPS_EXISTING_ALLOCATION'; end if;
+
+  select * into v_source
+  from public.financial_accounts
+  where network_id = p_network_id and account_key = 'MAIN_CASHBOX' and is_active
+  for update;
+  if not found then raise exception 'MAIN_CASHBOX_NOT_AVAILABLE'; end if;
+
+  select * into v_destination
+  from public.financial_accounts
+  where network_id = p_network_id and account_key = 'MAINTENANCE_FUND' and is_active
+  for update;
+  if not found then raise exception 'MAINTENANCE_FUND_NOT_AVAILABLE'; end if;
+
+  if v_source.currency_code <> v_destination.currency_code then
+    raise exception 'CURRENCY_MISMATCH';
+  end if;
+
+  select coalesce(sum(
+    case
+      when e.entry_type = 'INCOME' then e.amount_minor
+      when e.entry_type = 'EXPENSE' then -e.amount_minor
+      when e.entry_type = 'REVERSAL' and e.reversal_of_type = 'INCOME' then -e.amount_minor
+      when e.entry_type = 'REVERSAL' and e.reversal_of_type = 'EXPENSE' then e.amount_minor
+      else 0
+    end
+  ),0)
+  into v_profit
+  from public.financial_entries e
+  where e.network_id = p_network_id
+    and e.created_at >= (p_period_start::timestamp at time zone v_timezone)
+    and e.created_at < ((p_period_end + 1)::timestamp at time zone v_timezone)
+    and e.account_id in (
+      select a.id from public.financial_accounts a
+      where a.network_id = p_network_id and a.account_type in ('cashbox','bank','network_fund')
+    );
+
+  v_amount := greatest(0, round(greatest(v_profit,0) * v_percent / 100)::bigint);
+
+  if v_amount > 0 then
+    if (select b.balance_minor from public.financial_account_balances b where b.account_id = v_source.id) < v_amount then
+      raise exception 'INSUFFICIENT_MAIN_CASHBOX_BALANCE';
+    end if;
+    select t.out_entry_id, t.in_entry_id
+    into v_out_id, v_in_id
+    from public.post_financial_transfer(
+      v_source.id, v_destination.id, v_amount,
+      'مخصص الصيانة والتطوير للفترة ' || p_period_start::text || ' إلى ' || p_period_end::text
+    ) t;
+  end if;
+
+  insert into public.maintenance_fund_allocations(
+    network_id,period_start,period_end,profit_minor,allocation_percent,amount_minor,
+    source_account_id,destination_account_id,transfer_out_entry_id,transfer_in_entry_id,created_by
+  ) values (
+    p_network_id,p_period_start,p_period_end,v_profit::bigint,v_percent,v_amount,
+    v_source.id,v_destination.id,v_out_id,v_in_id,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (
+    p_network_id,(select auth.uid()),'MAINTENANCE_FUND_ALLOCATED','maintenance_fund_allocation',v_result.id,
+    jsonb_build_object('period_start',p_period_start,'period_end',p_period_end,
+      'profit_minor',v_profit,'allocation_percent',v_percent,'amount_minor',v_amount)
+  );
+
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.allocate_maintenance_fund_profit(uuid,date,date) from public, anon;
+grant execute on function public.allocate_maintenance_fund_profit(uuid,date,date) to authenticated;
+
+commit;
+
+-- ===== 019_store_portal_read_policies.sql =====
+-- LIVE NET migration 019: scoped read access required by the store portal.
+begin;
+
+drop policy if exists networks_read_store_member on public.networks;
+create policy networks_read_store_member
+on public.networks for select to authenticated
+using (
+  exists (
+    select 1 from public.stores s
+    where s.network_id = networks.id
+      and public.is_store_member(s.id)
+  )
+);
+
+drop policy if exists card_products_read_store_member on public.card_products;
+create policy card_products_read_store_member
+on public.card_products for select to authenticated
+using (
+  exists (
+    select 1 from public.stores s
+    where s.network_id = card_products.network_id
+      and public.is_store_member(s.id)
+  )
+);
+
+commit;
+
+-- ===== 020_idempotent_payment_receipts.sql =====
+-- LIVE NET migration 020: idempotent store payment receipt submission.
+begin;
+
+create or replace function public.submit_payment_receipt_idempotent(
+  p_store_id uuid,
+  p_receipt_number text,
+  p_amount_minor bigint,
+  p_payment_method text,
+  p_transfer_reference text default null,
+  p_note text default ''
+)
+returns public.payment_receipts
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_currency text;
+  v_user_id uuid := (select auth.uid());
+  v_result public.payment_receipts;
+  v_reference text := nullif(trim(coalesce(p_transfer_reference,'')),'');
+  v_note text := trim(coalesce(p_note,''));
+begin
+  if v_user_id is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+  if length(trim(coalesce(p_receipt_number,''))) < 2 then raise exception 'RECEIPT_NUMBER_REQUIRED'; end if;
+  if p_payment_method is null or p_payment_method not in ('CASH','BANK_TRANSFER') then raise exception 'INVALID_PAYMENT_METHOD'; end if;
+  if p_payment_method = 'BANK_TRANSFER' and length(coalesce(v_reference,'')) = 0 then
+    raise exception 'TRANSFER_REFERENCE_REQUIRED';
+  end if;
+
+  select s.network_id,n.currency_code into v_network_id,v_currency
+  from public.stores s join public.networks n on n.id = s.network_id
+  where s.id = p_store_id and s.is_active and s.archived_at is null and n.is_active;
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_network_id::text || ':' || trim(p_receipt_number), 0)
+  );
+
+  insert into public.payment_receipts(
+    network_id,store_id,receipt_number,amount_minor,currency_code,payment_method,
+    transfer_reference,note,submitted_by
+  ) values (
+    v_network_id,p_store_id,trim(p_receipt_number),p_amount_minor,v_currency,
+    p_payment_method,v_reference,v_note,v_user_id
+  )
+  on conflict (network_id,receipt_number) do nothing
+  returning * into v_result;
+
+  if not found then
+    select * into v_result
+    from public.payment_receipts
+    where network_id = v_network_id and receipt_number = trim(p_receipt_number)
+    for update;
+
+    if not found then raise exception 'RECEIPT_RETRY_LOOKUP_FAILED'; end if;
+    if v_result.store_id <> p_store_id
+       or v_result.submitted_by <> v_user_id
+       or v_result.amount_minor <> p_amount_minor
+       or v_result.payment_method <> p_payment_method
+       or coalesce(v_result.transfer_reference,'') <> coalesce(v_reference,'')
+       or v_result.note <> v_note then
+      raise exception 'RECEIPT_NUMBER_CONFLICT';
+    end if;
+    return v_result;
+  end if;
+
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.submit_payment_receipt_idempotent(uuid,text,bigint,text,text,text) from public, anon;
+grant execute on function public.submit_payment_receipt_idempotent(uuid,text,bigint,text,text,text) to authenticated;
+
+commit;
+
+-- ===== 021_idempotent_card_movements.sql =====
+-- LIVE NET migration 021: idempotent card delivery and store sale posting.
+begin;
+
+alter table public.card_inventory_movements
+  add column if not exists client_delivery_id uuid;
+alter table public.card_sales
+  add column if not exists client_sale_id uuid;
+
+create unique index if not exists card_delivery_client_id_uidx
+on public.card_inventory_movements(network_id,client_delivery_id)
+where movement_type = 'DELIVERY' and client_delivery_id is not null;
+
+create unique index if not exists card_sale_client_id_uidx
+on public.card_sales(store_id,client_sale_id)
+where client_sale_id is not null;
+
+create or replace function public.deliver_cards_to_store_idempotent(
+  p_batch_id uuid,
+  p_store_id uuid,
+  p_quantity integer,
+  p_note text,
+  p_client_delivery_id uuid
+)
+returns public.card_inventory_movements
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_batch public.card_batches;
+  v_existing public.card_inventory_movements;
+  v_result public.card_inventory_movements;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_QUANTITY'; end if;
+  if p_client_delivery_id is null then raise exception 'CLIENT_DELIVERY_ID_REQUIRED'; end if;
+
+  select network_id into v_network_id from public.card_batches where id = p_batch_id;
+  if not found then raise exception 'BATCH_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if not exists (select 1 from public.networks where id = v_network_id and is_active) then
+    raise exception 'NETWORK_NOT_ACTIVE';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_network_id::text || ':' || p_client_delivery_id::text, 0)
+  );
+
+  select * into v_existing
+  from public.card_inventory_movements
+  where network_id = v_network_id
+    and movement_type = 'DELIVERY'
+    and client_delivery_id = p_client_delivery_id;
+  if found then
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.batch_id <> p_batch_id
+       or v_existing.store_id <> p_store_id
+       or v_existing.quantity_delta <> p_quantity
+       or v_existing.note <> trim(coalesce(p_note,'')) then
+      raise exception 'CLIENT_DELIVERY_ID_CONFLICT';
+    end if;
+    return v_existing;
+  end if;
+
+  select * into v_batch from public.card_batches where id = p_batch_id for update;
+  if not found then raise exception 'BATCH_NOT_FOUND'; end if;
+  if v_batch.quantity_remaining < p_quantity then raise exception 'INSUFFICIENT_BATCH_STOCK'; end if;
+
+  if not exists (
+    select 1 from public.stores s
+    where s.id = p_store_id and s.network_id = v_network_id
+      and s.is_active and s.archived_at is null
+  ) then raise exception 'STORE_NOT_AVAILABLE'; end if;
+
+  update public.card_batches
+  set quantity_remaining = quantity_remaining - p_quantity
+  where id = p_batch_id;
+
+  insert into public.store_card_inventory(network_id,store_id,product_id,quantity_available,updated_at)
+  values (v_network_id,p_store_id,v_batch.product_id,p_quantity,now())
+  on conflict (store_id,product_id)
+  do update set quantity_available = public.store_card_inventory.quantity_available + excluded.quantity_available,
+                updated_at = now();
+
+  insert into public.card_inventory_movements(
+    network_id,store_id,product_id,batch_id,movement_type,quantity_delta,note,created_by,client_delivery_id
+  ) values (
+    v_network_id,p_store_id,v_batch.product_id,p_batch_id,'DELIVERY',p_quantity,
+    trim(coalesce(p_note,'')),(select auth.uid()),p_client_delivery_id
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_network_id,(select auth.uid()),'CARDS_DELIVERED','card_inventory',v_result.id,
+          jsonb_build_object('store_id',p_store_id,'product_id',v_batch.product_id,
+            'quantity',p_quantity,'client_delivery_id',p_client_delivery_id));
+  return v_result;
+end;
+$$;
+
+create or replace function public.record_store_card_sale_idempotent(
+  p_store_id uuid,
+  p_product_id uuid,
+  p_quantity integer,
+  p_unit_price_minor bigint,
+  p_client_sale_id uuid
+)
+returns public.card_sales
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_balance integer;
+  v_existing public.card_sales;
+  v_result public.card_sales;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_QUANTITY'; end if;
+  if p_unit_price_minor is null or p_unit_price_minor < 0 then raise exception 'INVALID_PRICE'; end if;
+  if p_client_sale_id is null then raise exception 'CLIENT_SALE_ID_REQUIRED'; end if;
+  if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  select s.network_id into v_network_id
+  from public.stores s
+  join public.networks n on n.id = s.network_id and n.is_active
+  where s.id = p_store_id and s.is_active and s.archived_at is null;
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_store_id::text || ':' || p_client_sale_id::text, 0)
+  );
+
+  select * into v_existing
+  from public.card_sales
+  where store_id = p_store_id and client_sale_id = p_client_sale_id;
+  if found then
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.product_id <> p_product_id
+       or v_existing.quantity <> p_quantity
+       or v_existing.unit_price_minor <> p_unit_price_minor then
+      raise exception 'CLIENT_SALE_ID_CONFLICT';
+    end if;
+    return v_existing;
+  end if;
+
+  if not exists (
+    select 1 from public.card_products p
+    where p.id = p_product_id and p.network_id = v_network_id and p.is_active
+  ) then raise exception 'PRODUCT_NOT_AVAILABLE'; end if;
+
+  select i.quantity_available into v_balance
+  from public.store_card_inventory i
+  where i.store_id = p_store_id and i.product_id = p_product_id
+  for update;
+  if not found or v_balance < p_quantity then raise exception 'INSUFFICIENT_STORE_STOCK'; end if;
+
+  update public.store_card_inventory
+  set quantity_available = quantity_available - p_quantity, updated_at = now()
+  where store_id = p_store_id and product_id = p_product_id;
+
+  insert into public.card_sales(
+    network_id,store_id,product_id,quantity,unit_price_minor,created_by,client_sale_id
+  ) values (
+    v_network_id,p_store_id,p_product_id,p_quantity,p_unit_price_minor,(select auth.uid()),p_client_sale_id
+  ) returning * into v_result;
+
+  insert into public.card_inventory_movements(
+    network_id,store_id,product_id,movement_type,quantity_delta,reference_id,note,created_by
+  ) values (
+    v_network_id,p_store_id,p_product_id,'SALE',-p_quantity,v_result.id,
+    'Store card sale',(select auth.uid())
+  );
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_network_id,(select auth.uid()),'STORE_CARD_SALE_RECORDED','card_sale',v_result.id,
+          jsonb_build_object('store_id',p_store_id,'product_id',p_product_id,
+            'quantity',p_quantity,'total_minor',v_result.total_minor,'client_sale_id',p_client_sale_id));
+
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.deliver_cards_to_store_idempotent(uuid,uuid,integer,text,uuid) from public, anon;
+revoke execute on function public.record_store_card_sale_idempotent(uuid,uuid,integer,bigint,uuid) from public, anon;
+grant execute on function public.deliver_cards_to_store_idempotent(uuid,uuid,integer,text,uuid) to authenticated;
+grant execute on function public.record_store_card_sale_idempotent(uuid,uuid,integer,bigint,uuid) to authenticated;
+
+commit;
+
+-- ===== 022_network_user_management.sql =====
+-- LIVE NET migration 022: controlled network-user onboarding and access changes.
+begin;
+
+create or replace function public.approve_network_user(
+  p_network_id uuid,
+  p_user_id uuid,
+  p_member_role text
+)
+returns public.network_members
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result public.network_members;
+  v_profile public.user_profiles;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_member_role is null or p_member_role not in ('operator','viewer') then raise exception 'INVALID_MEMBER_ROLE'; end if;
+
+  select * into v_profile
+  from public.user_profiles
+  where user_id = p_user_id
+  for update;
+  if not found then raise exception 'USER_PROFILE_NOT_FOUND'; end if;
+  if not v_profile.is_active or v_profile.role <> 'pending' then
+    raise exception 'USER_NOT_PENDING';
+  end if;
+  if exists (select 1 from public.network_members where user_id = p_user_id) then
+    raise exception 'USER_ALREADY_HAS_NETWORK_MEMBERSHIP';
+  end if;
+
+  insert into public.network_members(network_id,user_id,member_role)
+  values (p_network_id,p_user_id,p_member_role)
+  returning * into v_result;
+
+  update public.user_profiles
+  set role = p_member_role, is_active = true, updated_at = now()
+  where user_id = p_user_id;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'NETWORK_USER_APPROVED','user_profile',p_user_id,
+          jsonb_build_object('member_role',p_member_role));
+  return v_result;
+end;
+$$;
+
+create or replace function public.update_network_user_role(
+  p_network_id uuid,
+  p_user_id uuid,
+  p_member_role text
+)
+returns public.network_members
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result public.network_members;
+  v_old_role text;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_user_id = (select auth.uid()) then raise exception 'CANNOT_CHANGE_OWN_ROLE'; end if;
+  if p_member_role is null or p_member_role not in ('operator','viewer') then raise exception 'INVALID_MEMBER_ROLE'; end if;
+
+  select member_role into v_old_role
+  from public.network_members
+  where network_id = p_network_id and user_id = p_user_id
+  for update;
+  if not found then raise exception 'NETWORK_USER_NOT_FOUND'; end if;
+  if v_old_role = 'admin' then raise exception 'ADMIN_ROLE_CHANGE_NOT_ALLOWED'; end if;
+
+  update public.network_members
+  set member_role = p_member_role
+  where network_id = p_network_id and user_id = p_user_id
+  returning * into v_result;
+
+  update public.user_profiles
+  set role = p_member_role, updated_at = now()
+  where user_id = p_user_id;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'NETWORK_USER_ROLE_CHANGED','user_profile',p_user_id,
+          jsonb_build_object('old_role',v_old_role,'new_role',p_member_role));
+  return v_result;
+end;
+$$;
+
+create or replace function public.deactivate_network_user(
+  p_network_id uuid,
+  p_user_id uuid,
+  p_reason text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_user_id = (select auth.uid()) then raise exception 'CANNOT_DEACTIVATE_SELF'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'DEACTIVATION_REASON_REQUIRED'; end if;
+
+  select member_role into v_role
+  from public.network_members
+  where network_id = p_network_id and user_id = p_user_id
+  for update;
+  if not found then raise exception 'NETWORK_USER_NOT_FOUND'; end if;
+  if v_role = 'admin' then raise exception 'ADMIN_DEACTIVATION_NOT_ALLOWED'; end if;
+
+  update public.user_profiles
+  set is_active = false, updated_at = now()
+  where user_id = p_user_id;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'NETWORK_USER_DEACTIVATED','user_profile',p_user_id,
+          jsonb_build_object('reason',trim(p_reason)));
+  return true;
+end;
+$$;
+
+revoke execute on function public.approve_network_user(uuid,uuid,text) from public, anon;
+revoke execute on function public.update_network_user_role(uuid,uuid,text) from public, anon;
+revoke execute on function public.deactivate_network_user(uuid,uuid,text) from public, anon;
+grant execute on function public.approve_network_user(uuid,uuid,text) to authenticated;
+grant execute on function public.update_network_user_role(uuid,uuid,text) to authenticated;
+grant execute on function public.deactivate_network_user(uuid,uuid,text) to authenticated;
+
+commit;
+
+-- ===== 023_operator_daily_access.sql =====
+-- LIVE NET migration 023: scoped operator access to daily store/order operations.
+begin;
+
+create or replace function public.is_network_operator(p_network_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.network_members nm
+    join public.user_profiles up on up.user_id = nm.user_id
+    where nm.network_id = p_network_id
+      and nm.user_id = (select auth.uid())
+      and nm.member_role in ('admin','operator')
+      and up.is_active
+  );
+$$;
+
+revoke execute on function public.is_network_operator(uuid) from public, anon;
+grant execute on function public.is_network_operator(uuid) to authenticated;
+
+drop policy if exists stores_read_authorized on public.stores;
+create policy stores_read_authorized on public.stores for select to authenticated
+using (public.is_network_member(network_id) or public.is_store_member(id));
+
+drop policy if exists orders_read_authorized on public.orders;
+create policy orders_read_authorized on public.orders for select to authenticated
+using (public.is_network_member(network_id) or public.is_store_member(store_id));
+
+drop policy if exists card_batches_admin_read on public.card_batches;
+create policy card_batches_admin_read on public.card_batches for select to authenticated
+using (public.is_network_operator(network_id));
+
+drop policy if exists card_sales_read_authorized on public.card_sales;
+create policy card_sales_read_authorized on public.card_sales for select to authenticated
+using (public.is_network_operator(network_id) or public.is_store_member(store_id));
+
+drop policy if exists store_inventory_read_authorized on public.store_card_inventory;
+create policy store_inventory_read_authorized on public.store_card_inventory for select to authenticated
+using (public.is_network_operator(network_id) or public.is_store_member(store_id));
+
+drop policy if exists inventory_movements_read_authorized on public.card_inventory_movements;
+create policy inventory_movements_read_authorized on public.card_inventory_movements for select to authenticated
+using (public.is_network_operator(network_id) or public.is_store_member(store_id));
+
+create or replace function public.review_store_order(
+  p_order_id uuid, p_approve boolean, p_rejection_reason text default null
+)
+returns public.orders
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order public.orders;
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then raise exception 'ORDER_NOT_FOUND'; end if;
+  if not public.is_network_operator(v_order.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_approve is null then raise exception 'APPROVAL_DECISION_REQUIRED'; end if;
+  if v_order.status <> 'PENDING' then raise exception 'ORDER_ALREADY_REVIEWED'; end if;
+  if not p_approve and coalesce(length(trim(p_rejection_reason)),0) = 0 then
+    raise exception 'REJECTION_REASON_REQUIRED';
+  end if;
+
+  update public.orders
+  set status = case when p_approve then 'APPROVED' else 'REJECTED' end,
+      rejection_reason = case when p_approve then null else trim(p_rejection_reason) end,
+      reviewed_by = (select auth.uid()), reviewed_at = now()
+  where id = p_order_id returning * into v_order;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_order.network_id,(select auth.uid()),
+          case when p_approve then 'ORDER_APPROVED' else 'ORDER_REJECTED' end,
+          'order',v_order.id,jsonb_build_object('reason',v_order.rejection_reason));
+
+  return v_order;
+end;
+$$;
+
+revoke execute on function public.review_store_order(uuid,boolean,text) from public, anon;
+grant execute on function public.review_store_order(uuid,boolean,text) to authenticated;
+
+commit;
+
+-- ===== 024_idempotent_financial_transfers.sql =====
+-- LIVE NET migration 024: idempotent internal financial transfers.
+begin;
+
+create table if not exists public.financial_transfer_requests (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  client_transfer_id uuid not null,
+  source_account_id uuid not null references public.financial_accounts(id) on delete restrict,
+  destination_account_id uuid not null references public.financial_accounts(id) on delete restrict,
+  amount_minor bigint not null check (amount_minor > 0),
+  description text not null,
+  out_entry_id uuid not null references public.financial_entries(id) on delete restrict,
+  in_entry_id uuid not null references public.financial_entries(id) on delete restrict,
+  created_by uuid not null references auth.users(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  unique (network_id,client_transfer_id)
+);
+
+alter table public.financial_transfer_requests enable row level security;
+drop policy if exists financial_transfer_requests_admin_read on public.financial_transfer_requests;
+create policy financial_transfer_requests_admin_read
+on public.financial_transfer_requests for select to authenticated
+using (public.is_network_admin(network_id));
+grant select on public.financial_transfer_requests to authenticated;
+
+create or replace function public.post_financial_transfer_idempotent(
+  p_source_account_id uuid,
+  p_destination_account_id uuid,
+  p_amount_minor bigint,
+  p_description text,
+  p_client_transfer_id uuid
+)
+returns table(out_entry_id uuid,in_entry_id uuid)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_existing public.financial_transfer_requests;
+  v_out_id uuid;
+  v_in_id uuid;
+  v_description text := trim(coalesce(p_description,''));
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_client_transfer_id is null then raise exception 'CLIENT_TRANSFER_ID_REQUIRED'; end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+  if p_source_account_id = p_destination_account_id then raise exception 'SAME_ACCOUNT_TRANSFER'; end if;
+
+  select network_id into v_network_id
+  from public.financial_accounts where id = p_source_account_id;
+  if not found then raise exception 'SOURCE_ACCOUNT_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_network_id::text || ':' || p_client_transfer_id::text, 0)
+  );
+
+  select * into v_existing
+  from public.financial_transfer_requests
+  where network_id = v_network_id and client_transfer_id = p_client_transfer_id;
+  if found then
+    if v_existing.created_by <> (select auth.uid())
+       or v_existing.source_account_id <> p_source_account_id
+       or v_existing.destination_account_id <> p_destination_account_id
+       or v_existing.amount_minor <> p_amount_minor
+       or v_existing.description <> v_description then
+      raise exception 'CLIENT_TRANSFER_ID_CONFLICT';
+    end if;
+    return query select v_existing.out_entry_id,v_existing.in_entry_id;
+    return;
+  end if;
+
+  select t.out_entry_id,t.in_entry_id into v_out_id,v_in_id
+  from public.post_financial_transfer(
+    p_source_account_id,p_destination_account_id,p_amount_minor,v_description
+  ) t;
+
+  insert into public.financial_transfer_requests(
+    network_id,client_transfer_id,source_account_id,destination_account_id,
+    amount_minor,description,out_entry_id,in_entry_id,created_by
+  ) values (
+    v_network_id,p_client_transfer_id,p_source_account_id,p_destination_account_id,
+    p_amount_minor,v_description,v_out_id,v_in_id,(select auth.uid())
+  );
+
+  return query select v_out_id,v_in_id;
+end;
+$$;
+
+revoke execute on function public.post_financial_transfer_idempotent(uuid,uuid,bigint,text,uuid) from public, anon;
+grant execute on function public.post_financial_transfer_idempotent(uuid,uuid,bigint,text,uuid) to authenticated;
+
+commit;
