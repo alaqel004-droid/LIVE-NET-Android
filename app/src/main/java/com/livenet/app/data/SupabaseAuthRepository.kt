@@ -576,24 +576,26 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_note", note.trim()))
 
     suspend fun createCardProduct(session: LiveNetSession, networkId: String, name: String, denominationMinor: Long) =
-        callRpc("create_card_product", session, JSONObject()
-            .put("p_network_id", networkId).put("p_name", name.trim()).put("p_denomination_minor", denominationMinor))
+        callRpc("live_net_create_card_product", session, JSONObject()
+            .put("p_network_id", networkId).put("p_name", name.trim())
+            .put("p_denomination", java.math.BigDecimal.valueOf(denominationMinor, 2)))
 
     suspend fun createCardBatch(session: LiveNetSession, networkId: String, productId: String, label: String, quantity: Int, unitCostMinor: Long) =
-        callRpc("create_card_batch", session, JSONObject()
-            .put("p_network_id", networkId).put("p_product_id", productId).put("p_batch_label", label.trim())
-            .put("p_quantity", quantity).put("p_unit_cost_minor", unitCostMinor))
+        callRpc("live_net_receive_card_batch", session, JSONObject()
+            .put("p_network_id", networkId).put("p_product_id", productId).put("p_batch_code", label.trim())
+            .put("p_quantity", quantity).put("p_unit_cost", java.math.BigDecimal.valueOf(unitCostMinor, 2))
+            .put("p_idempotency_key", java.util.UUID.randomUUID().toString()))
 
     suspend fun deliverCardsToStore(session: LiveNetSession, batchId: String, storeId: String, quantity: Int, note: String, clientDeliveryId: String) =
-        callRpc("deliver_cards_to_store_idempotent", session, JSONObject()
+        callRpc("live_net_deliver_cards_to_store", session, JSONObject()
             .put("p_batch_id", batchId).put("p_store_id", storeId).put("p_quantity", quantity)
-            .put("p_note", note.trim()).put("p_client_delivery_id", clientDeliveryId))
+            .put("p_idempotency_key", clientDeliveryId))
 
     suspend fun recordStoreCardSale(session: LiveNetSession, storeId: String, productId: String, quantity: Int, unitPriceMinor: Long, clientSaleId: String) =
-        callRpc("record_store_card_sale_idempotent", session, JSONObject()
+        callRpc("live_net_sell_store_cards", session, JSONObject()
             .put("p_store_id", storeId).put("p_product_id", productId)
-            .put("p_quantity", quantity).put("p_unit_price_minor", unitPriceMinor)
-            .put("p_client_sale_id", clientSaleId))
+            .put("p_quantity", quantity).put("p_unit_price", java.math.BigDecimal.valueOf(unitPriceMinor, 2))
+            .put("p_idempotency_key", clientSaleId))
 
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
