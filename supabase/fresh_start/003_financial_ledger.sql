@@ -105,7 +105,28 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key, 0));
   select id into v_transaction_id from public.financial_transactions
     where network_id = p_network_id and idempotency_key = p_idempotency_key;
-  if v_transaction_id is not null then return v_transaction_id; end if;
+  if v_transaction_id is not null then
+    if not exists (select 1 from public.financial_transactions t where t.id = v_transaction_id
+      and t.transaction_type = p_transaction_type and t.description = trim(p_description)
+      and t.reference is not distinct from p_reference) then
+      raise exception 'Financial idempotency key was reused with different transaction details';
+    end if;
+    if (select count(*) from public.financial_postings where transaction_id = v_transaction_id) <> jsonb_array_length(p_lines)
+       or exists (
+         select account_id, debit_amount, credit_amount from public.financial_postings where transaction_id = v_transaction_id
+         except
+         select (x->>'account_id')::uuid, (x->>'debit')::numeric(18,2), (x->>'credit')::numeric(18,2)
+           from jsonb_array_elements(p_lines) x
+       ) or exists (
+         select (x->>'account_id')::uuid, (x->>'debit')::numeric(18,2), (x->>'credit')::numeric(18,2)
+           from jsonb_array_elements(p_lines) x
+         except
+         select account_id, debit_amount, credit_amount from public.financial_postings where transaction_id = v_transaction_id
+       ) then
+      raise exception 'Financial idempotency key was reused with different posting lines';
+    end if;
+    return v_transaction_id;
+  end if;
   insert into public.financial_transactions(network_id, transaction_type, description, reference,
     idempotency_key, occurred_at, created_by)
   values (p_network_id, p_transaction_type, trim(p_description), p_reference,
