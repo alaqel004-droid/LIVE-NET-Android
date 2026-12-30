@@ -2490,7 +2490,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     IconButton(onClick = {
                         if (database.archiveStore(networkId, store.id, System.currentTimeMillis())) {
                             stores = database.listActiveStores()
-                            pendingCount = database.pendingSyncCount()
+                            pendingCount = database.pendingSyncCount(networkId)
                             scheduleImmediateSync(context.applicationContext, networkId)
                         }
                     }) { Icon(Icons.Default.Archive, "أرشفة البقالة", tint = Gold) }
@@ -2559,7 +2559,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     database.createStore(networkId, name, contactName, phone, System.currentTimeMillis())
                 }.onSuccess {
                     stores = database.listActiveStores()
-                    pendingCount = database.pendingSyncCount()
+                    pendingCount = database.pendingSyncCount(networkId)
                     showAdd = false
                     scheduleImmediateSync(context.applicationContext, networkId)
                 }.onFailure { error = it.message ?: "تعذر حفظ البقالة" }
