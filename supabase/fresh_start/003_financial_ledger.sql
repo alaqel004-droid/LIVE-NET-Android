@@ -150,9 +150,9 @@ group by a.network_id, a.id, a.account_type, a.name, a.owner_user_id;
 alter table public.financial_transactions enable row level security;
 alter table public.financial_postings enable row level security;
 create policy financial_transactions_read_member on public.financial_transactions
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 create policy financial_postings_read_member on public.financial_postings
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 
 revoke all on function public.live_net_create_financial_account(uuid,text,text,uuid) from public, anon;
 revoke all on function public.live_net_post_financial_transaction(uuid,text,text,text,jsonb,text,timestamptz) from public, anon;
