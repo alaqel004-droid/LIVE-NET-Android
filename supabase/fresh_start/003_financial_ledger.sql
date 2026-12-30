@@ -83,8 +83,8 @@ begin
   end if;
   if exists (select 1 from jsonb_array_elements(p_lines) x
       where (x->>'account_id') is null or (x->>'debit') is null or (x->>'credit') is null
-         or (x->>'debit') !~ '^[0-9]+(\\.[0-9]{1,2})?$'
-         or (x->>'credit') !~ '^[0-9]+(\\.[0-9]{1,2})?$') then
+         or (x->>'debit') !~ '^[0-9]+(\.[0-9]{1,2})?$'
+         or (x->>'credit') !~ '^[0-9]+(\.[0-9]{1,2})?$') then
     raise exception 'Invalid financial posting line';
   end if;
   if exists (select 1 from jsonb_array_elements(p_lines) x
