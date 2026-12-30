@@ -421,7 +421,7 @@ class SupabaseAuthRepository(context: Context) {
         callRpc("live_net_post_account_entry",session,JSONObject()
             .put("p_account_id",accountId).put("p_entry_type","OPENING_BALANCE")
             .put("p_amount",java.math.BigDecimal.valueOf(amountMinor,2)).put("p_description",description.trim())
-            .put("p_idempotency_key",java.util.UUID.randomUUID().toString()))
+            .put("p_idempotency_key","opening:"+accountId))
 
     suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
