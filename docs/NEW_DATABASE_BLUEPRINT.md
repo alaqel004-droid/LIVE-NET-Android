@@ -47,7 +47,8 @@ LIVE NET is a network operations and accounting application with Arabic RTL user
 4. Products, card inventory, sales, and payments.
 5. Financial ledger, personal accounts, transfers, and maintenance allocation.
 6. Direct synchronization, idempotency, audit, and reporting.
-7. Integration tests and staged deployment.
+7. Controlled management/settings/audit RPCs.
+8. Integration tests and staged deployment.
 
 ## Deployment rule
 No SQL is considered deployed until it has been reviewed, executed against the intended empty project, and verified with schema and policy checks. The existing Supabase project must be inspected before any destructive or state-changing action. Never request or expose a service-role secret in chat.
