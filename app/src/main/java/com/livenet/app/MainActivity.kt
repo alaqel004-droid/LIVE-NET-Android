@@ -142,6 +142,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                     }
                 )
                 session == null -> AuthScreen(
+                    scope = authScope,
                     onResendConfirmation = { email -> auth.resendSignupConfirmation(email) },
                     onSignIn = { email, password ->
                         accessError = null
@@ -484,6 +485,7 @@ private fun FirstNetworkSetupScreen(
 
 @Composable
 private fun AuthScreen(
+    scope: kotlinx.coroutines.CoroutineScope,
     onResendConfirmation: suspend (String) -> Unit,
     onSignIn: suspend (String, String) -> Unit,
     onSignUp: suspend (String, String, String) -> Boolean
@@ -495,7 +497,6 @@ private fun AuthScreen(
     var success by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Deep2, Deep, Color(0xFF06101F))))
