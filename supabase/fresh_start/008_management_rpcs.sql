@@ -102,6 +102,7 @@ begin
   if p_maintenance_percent is not null and (p_maintenance_percent < 0 or p_maintenance_percent > 100) then raise exception 'Invalid maintenance allocation percentage'; end if;
   if p_personal_split_a is not null and (p_personal_split_a < 0 or p_personal_split_a > 100) then raise exception 'Invalid first personal split percentage'; end if;
   if p_personal_split_b is not null and (p_personal_split_b < 0 or p_personal_split_b > 100) then raise exception 'Invalid second personal split percentage'; end if;
+  if p_settings is not null and jsonb_typeof(p_settings) <> 'object' then raise exception 'Settings payload must be a JSON object'; end if;
   insert into public.network_settings(network_id, maintenance_allocation_percent, personal_account_split_a, personal_account_split_b, settings)
     values (p_network_id, p_maintenance_percent, p_personal_split_a, p_personal_split_b, coalesce(p_settings,'{}'::jsonb))
     on conflict (network_id) do update set maintenance_allocation_percent = excluded.maintenance_allocation_percent,
