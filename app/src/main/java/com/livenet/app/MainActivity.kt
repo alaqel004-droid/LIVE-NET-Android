@@ -2372,21 +2372,24 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
     val scope = rememberCoroutineScope()
     val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
 
-    LaunchedEffect(networkId, session.userId) {
-        cloudLoading = true
-        runCatching { api.fetchNetworkStores(session, networkId) }
-            .onSuccess { remote ->
-                remote.forEach { store ->
-                    database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
+    fun refresh() {
+        scope.launch {
+            cloudLoading = true
+            runCatching { api.fetchNetworkStores(session, networkId) }
+                .onSuccess { remote ->
+                    remote.forEach { store ->
+                        database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
+                    }
+                    stores = database.listActiveStores()
                 }
-                stores = database.listActiveStores()
-            }
-            .onFailure { error = it.message ?: "تعذر تحديث البقالات من الخادم" }
-        runCatching { api.fetchNetworkStoreApplications(session, networkId) }
-            .onSuccess { applications = it }
-            .onFailure { applicationError = it.message ?: "تعذر تحميل طلبات الانضمام" }
-        cloudLoading = false
+                .onFailure { error = it.message ?: "تعذر تحديث البقالات من الخادم" }
+            runCatching { api.fetchNetworkStoreApplications(session, networkId) }
+                .onSuccess { applications = it }
+                .onFailure { applicationError = it.message ?: "تعذر تحميل طلبات الانضمام" }
+            cloudLoading = false
+        }
     }
+    LaunchedEffect(networkId, session.userId) { refresh() }
     LiveNetRealtimeRefresh(networkId) { refresh() }
 
     DisposableEffect(database) { onDispose { database.close() } }
