@@ -1286,7 +1286,7 @@ begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   if p_name is null or length(trim(p_name)) not between 1 and 120 then raise exception 'Invalid store name'; end if;
   insert into public.stores(id,network_id,name,contact_name,phone)
-    values (coalesce(p_store_id,gen_random_uuid()),p_network_id,trim(p_name),nullif(trim(p_contact_name),''),nullif(trim(p_phone),''))
+    values (coalesce(p_store_id,public.gen_random_uuid()),p_network_id,trim(p_name),nullif(trim(p_contact_name),''),nullif(trim(p_phone),''))
     on conflict (id) do update set name=excluded.name,contact_name=excluded.contact_name,phone=excluded.phone,status='active'
       where public.stores.network_id=excluded.network_id
     returning id into v_id;
