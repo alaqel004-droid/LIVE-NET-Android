@@ -2368,15 +2368,15 @@ private fun StorePortalPage(
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String, session: com.livenet.app.data.LiveNetSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
-    var stores by remember { mutableStateOf(database.listActiveStores(networkId)) }
+    var stores by remember(networkId) { mutableStateOf(database.listActiveStores(networkId)) }
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var contactName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount(networkId)) }
+    var pendingCount by remember(networkId) { mutableIntStateOf(database.pendingSyncCount(networkId)) }
     var cloudLoading by remember { mutableStateOf(true) }
-    var applications by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreApplication>>(emptyList()) }
+    var applications by remember(networkId) { mutableStateOf<List<com.livenet.app.data.LiveNetStoreApplication>>(emptyList()) }
     var reviewingId by remember { mutableStateOf<String?>(null) }
     var rejectingApplication by remember { mutableStateOf<com.livenet.app.data.LiveNetStoreApplication?>(null) }
     var rejectionReason by remember { mutableStateOf("") }
