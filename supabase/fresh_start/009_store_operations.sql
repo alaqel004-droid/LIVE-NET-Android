@@ -14,8 +14,8 @@ create table if not exists public.store_access_requests (
   status text not null default 'pending' check (status in ('pending','approved','rejected','cancelled')),
   review_note text, reviewed_by uuid references public.profiles(id), reviewed_at timestamptz,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
-  unique (network_id, applicant_user_id, status)
 );
+create unique index if not exists store_access_requests_one_pending_uq on public.store_access_requests(network_id,applicant_user_id) where status='pending';
 create index if not exists store_access_requests_network_idx on public.store_access_requests(network_id,status,created_at);
 
 create table if not exists public.store_orders (
