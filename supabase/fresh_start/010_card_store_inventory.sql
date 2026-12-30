@@ -65,6 +65,7 @@ begin
   if v_role not in ('owner','admin','operator') or v_role is null then raise exception 'Role cannot sell cards'; end if;
   if v_role='operator' and not exists(select 1 from public.store_memberships where store_id=p_store_id and user_id=auth.uid() and status='active' and role in ('manager','operator')) then raise exception 'Operator is not assigned to this store'; end if;
   if p_quantity is null or p_quantity<=0 or p_unit_price is null or p_unit_price<0 or p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid card sale details'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(v_network_id::text||':sale:'||p_idempotency_key,0));
   perform pg_advisory_xact_lock(hashtextextended(v_network_id::text||':'||p_store_id::text||':'||p_product_id::text,0));
   select id into v_sale_id from public.card_sales where network_id=v_network_id and idempotency_key=p_idempotency_key;
   if v_sale_id is not null then
