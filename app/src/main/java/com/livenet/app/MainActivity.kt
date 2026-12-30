@@ -91,7 +91,10 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     }
 
     val redirectUri by authRedirect.collectAsState()
-    LaunchedEffect(redirectUri) {
+    LaunchedEffect(redirectUri, checkingSession) {
+        // Restore or refresh any saved session before handling an incoming email link.
+        // This prevents the startup restore from overwriting a freshly confirmed session.
+        if (checkingSession) return@LaunchedEffect
         val uri = redirectUri ?: return@LaunchedEffect
         if (uri.scheme == "livenet" && uri.host == "auth" && uri.path == "/callback") {
             accessError = null
