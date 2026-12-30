@@ -1,26 +1,36 @@
 # LIVE NET — Integration status
 
-## Implemented in the repository
+## Verified repository and live Supabase state
 
-- Fresh Supabase schema split into 12 ordered migrations under `supabase/fresh_start/`.
-- `INSTALL_ALL.sql` is regenerated from the numbered migration files; the current consolidated file includes all 12 files in order.
-- Android data access has been moved to the fresh schema's tables and RPCs for authentication/profile access, network membership, stores, store access requests, store orders, finance, card batches, store card stock/sales, and store payment submissions.
-- Financial posting uses balanced ledger RPCs, immutable entries, opening balances, transfers and reversal entries.
-- Foreground Android Realtime WebSocket subscriptions refresh active network screens when published database changes arrive. WorkManager remains as an offline outbox fallback for store/order changes.
-- Operational/financial reads are restricted to owner, admin and operator roles; viewer access remains focused on network-level order visibility.
-- Android app version is 1.2.0 (versionCode 3). GitHub Actions debug APK build completed successfully.
+- Android package identity remains `com.livenet.app`; the app is configured as version `1.2.1` with a CI-derived version code.
+- The active Supabase project is `LIVE-NET-NEW`. Its live schema exposes the network-scoped tables used by the app, and the relevant tables are present in the `supabase_realtime` publication.
+- The live financial RPC `live_net_post_account_entry` matches the Android repository call signature. The live function checks authentication, active network membership, role authorization, account status, and valid entry/account combinations.
+- The live store/order RPC signatures were checked against the Android repository methods.
+- The local SQLite database uses additive upgrades. Version 3 adds network scoping to offline outbox records without dropping existing tables or rows.
+- Offline store, order, and supported financial-entry writes are queued with their network ID. The worker reads only the active network's queue. Unsupported financial transfer/reversal shapes remain queued rather than being silently discarded.
+- Financial entry retry requests use a stable idempotency key. Pending outbox items are ordered by attempt count so an unsupported item does not permanently starve newer supported operations.
+- Foreground Supabase Realtime subscriptions are limited to the active network and use the server's RLS-protected publication.
 
-## Not yet verified against the live Supabase project
+## Automated Android validation
 
-The repository work does not execute SQL inside Supabase. The following remain deployment/runtime checks:
+The GitHub Actions workflow `.github/workflows/android-validation.yml` runs:
 
-1. Apply `supabase/fresh_start/INSTALL_ALL.sql` to the intended empty Supabase project.
-2. Run `supabase/fresh_start/tests/001_schema_smoke_test.sql` and require a clean pass.
-3. Verify the Auth redirect allow-list contains `livenet://auth/callback`.
-4. Test sign-up, email confirmation, first-network bootstrap and membership approval on a real Android device.
-5. Test two authenticated devices on the same network and confirm realtime updates arrive; confirm users from another network do not receive those changes.
-6. Exercise store orders, card delivery/sales, store payment review, finance entries, reversals and offline retry behavior with test data before production.
+- `gradle testDebugUnitTest`
+- `gradle assembleDebug`
+
+A successful debug validation is not the same as a signed release APK or proof of full device-level behavior.
+
+## Remaining production acceptance checks
+
+1. Test sign-up, email confirmation, session restoration, and first-network bootstrap on a physical Android device.
+2. Test two authenticated devices on the same network and verify realtime refreshes; verify another network cannot observe those changes.
+3. Exercise store creation, archiving, order submission/review, financial posting, reversals, offline retry, and network switching using test records.
+4. Confirm existing local outbox records created before database version 3 are reviewed safely: their network ID is intentionally left unknown rather than guessed or sent to a potentially wrong network.
+5. Build and install a signed release APK using the existing persistent signing configuration, confirming that the package identity and signing certificate match the installed app before distribution.
 
 ## Deployment safety
 
-Only apply the installer to a new, empty project whose contents may be initialized. Do not place a service-role key in the Android app or repository. A successful APK build is not proof that the SQL has been deployed or that live database workflows have passed.
+- Do not put a service-role key or secret key in the Android app or repository.
+- Do not reset or replace the live Supabase project as part of an Android release.
+- Do not delete local app data to resolve an upgrade issue.
+- Do not merge or distribute a release until automated validation and the remaining device-level acceptance checks are complete.
