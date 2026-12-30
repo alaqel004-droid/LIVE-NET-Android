@@ -295,7 +295,7 @@ class SupabaseAuthRepository(context: Context) {
         )
         if (rows.length() == 0) null else rows.getJSONObject(0).let {
             LiveNetStoreApplication(
-                it.optString("id"), it.optString("applicant_user_id"), it.optString("status"),
+                it.optString("id"), it.optString("applicant_user_id"), it.optString("status").uppercase(),
                 it.optString("store_name"), it.optString("contact_name"), it.optString("phone"),
                 it.optString("review_note"), it.optString("created_at")
             )
@@ -314,7 +314,7 @@ class SupabaseAuthRepository(context: Context) {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
                 add(LiveNetStoreApplication(
-                    row.getString("id"), row.getString("applicant_user_id"), row.optString("status"),
+                    row.getString("id"), row.getString("applicant_user_id"), row.optString("status").uppercase(),
                     row.optString("store_name"), row.optString("contact_name"), row.optString("phone"),
                     row.optString("review_note"), row.optString("created_at")
                 ))
