@@ -27,7 +27,7 @@ select m.network_id,m.store_id,m.product_id,
 from public.card_store_movements m group by m.network_id,m.store_id,m.product_id;
 
 alter table public.card_store_movements enable row level security;
-create policy card_store_movements_read_member on public.card_store_movements for select to authenticated using(public.live_net_is_member(network_id));
+create policy card_store_movements_read_member on public.card_store_movements for select to authenticated using(public.live_net_can_access_operations(network_id));
 grant select on public.card_store_movements,public.card_store_balances to authenticated;
 
 create or replace function public.live_net_deliver_cards_to_store(
