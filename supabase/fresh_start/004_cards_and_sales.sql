@@ -86,6 +86,58 @@ create table if not exists public.payment_receipts (
   unique (network_id, idempotency_key)
 );
 
+alter table public.payment_receipts
+  add column if not exists financial_transaction_id uuid references public.financial_transactions(id);
+
+create or replace function public.live_net_record_card_payment(
+  p_network_id uuid, p_sale_id uuid, p_receiving_account_id uuid, p_income_account_id uuid,
+  p_amount numeric, p_payment_method text, p_idempotency_key text, p_reference text default null
+) returns uuid language plpgsql security definer set search_path = '' as $
+declare
+  v_receipt_id uuid;
+  v_sale_total numeric(18,2);
+  v_paid numeric(18,2);
+  v_transaction_id uuid;
+begin
+  if auth.uid() is null or not public.live_net_is_member(p_network_id) then
+    raise exception 'Active network membership required';
+  end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be positive'; end if;
+  if p_payment_method not in ('cash','bank_transfer','electronic','other') then raise exception 'Invalid payment method'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
+  select id into v_receipt_id from public.payment_receipts
+    where network_id = p_network_id and idempotency_key = p_idempotency_key;
+  if v_receipt_id is not null then return v_receipt_id; end if;
+  select total_amount into v_sale_total from public.card_sales
+    where id = p_sale_id and network_id = p_network_id and status = 'completed' for update;
+  if not found then raise exception 'Completed sale not found'; end if;
+  if not exists (select 1 from public.financial_accounts where id = p_receiving_account_id
+      and network_id = p_network_id and is_active and account_type in ('network','operational')) then
+    raise exception 'Invalid receiving account';
+  end if;
+  if not exists (select 1 from public.financial_accounts where id = p_income_account_id
+      and network_id = p_network_id and is_active and account_type = 'income') then
+    raise exception 'Invalid income account';
+  end if;
+  select coalesce(sum(amount),0) into v_paid from public.payment_receipts
+    where sale_id = p_sale_id and network_id = p_network_id;
+  if p_amount > v_sale_total - v_paid then raise exception 'Payment exceeds outstanding sale balance'; end if;
+  v_transaction_id := public.live_net_post_financial_transaction(
+    p_network_id, 'income', 'تحصيل قيمة مبيعات بطاقات',
+    'card-payment:' || p_idempotency_key,
+    jsonb_build_array(
+      jsonb_build_object('account_id',p_receiving_account_id,'debit',p_amount,'credit',0),
+      jsonb_build_object('account_id',p_income_account_id,'debit',0,'credit',p_amount)
+    ), p_reference, now()
+  );
+  insert into public.payment_receipts(network_id, sale_id, account_id, amount, payment_method,
+    reference, idempotency_key, received_by, financial_transaction_id)
+  values (p_network_id, p_sale_id, p_receiving_account_id, p_amount, p_payment_method,
+    p_reference, p_idempotency_key, auth.uid(), v_transaction_id)
+  returning id into v_receipt_id;
+  return v_receipt_id;
+end; $;
+
 create or replace function public.live_net_receive_card_batch(
   p_network_id uuid, p_product_id uuid, p_batch_code text, p_quantity integer,
   p_unit_cost numeric, p_idempotency_key text
@@ -169,6 +221,8 @@ create policy card_movements_read_member on public.card_inventory_movements for 
 create policy card_sales_read_member on public.card_sales for select to authenticated using (public.live_net_is_member(network_id));
 create policy payment_receipts_read_member on public.payment_receipts for select to authenticated using (public.live_net_is_member(network_id));
 
+revoke all on function public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text) from public, anon;
+grant execute on function public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text) to authenticated;
 revoke all on function public.live_net_receive_card_batch(uuid,uuid,text,integer,numeric,text) from public, anon;
 revoke all on function public.live_net_sell_cards(uuid,uuid,uuid,integer,numeric,text,text) from public, anon;
 grant execute on function public.live_net_receive_card_batch(uuid,uuid,text,integer,numeric,text) to authenticated;
