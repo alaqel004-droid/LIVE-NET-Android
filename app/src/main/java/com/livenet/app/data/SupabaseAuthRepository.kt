@@ -418,10 +418,10 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun recordOpeningBalance(session: LiveNetSession, accountId: String, amountMinor: Long, description: String) =
-        callRpc("record_account_opening_balance", session, JSONObject()
-            .put("p_account_id", accountId)
-            .put("p_amount_minor", amountMinor)
-            .put("p_description", description.trim()))
+        callRpc("live_net_post_account_entry",session,JSONObject()
+            .put("p_account_id",accountId).put("p_entry_type","OPENING_BALANCE")
+            .put("p_amount",java.math.BigDecimal.valueOf(amountMinor,2)).put("p_description",description.trim())
+            .put("p_idempotency_key",java.util.UUID.randomUUID().toString()))
 
     suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
@@ -626,66 +626,67 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_idempotency_key", clientSaleId))
 
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
-        val accountRows = get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_key,account_name,account_type,currency_code,is_active&order=created_at.asc", session.accessToken)
-        val balanceRows = get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance_minor", session.accessToken)
-        val openingRows = get("rest/v1/financial_entries?network_id=eq.$networkId&entry_type=eq.OPENING_BALANCE&select=account_id", session.accessToken)
-        val openedAccounts = buildSet {
-            for (i in 0 until openingRows.length()) add(openingRows.getJSONObject(i).getString("account_id"))
-        }
-        val balances = buildMap {
-            for (i in 0 until balanceRows.length()) {
-                val row = balanceRows.getJSONObject(i)
-                put(row.getString("account_id"), row.optLong("balance_minor"))
-            }
-        }
+        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,name,account_type,is_active&order=created_at.asc",session.accessToken)
+        val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance",session.accessToken)
+        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken)
+        val balanceMap=buildMap { for(i in 0 until balances.length()){val row=balances.getJSONObject(i);put(row.getString("account_id"),kotlin.math.round(row.optDouble("balance")*100).toLong())} }
+        val opened=buildSet { for(i in 0 until openings.length()) add(openings.getJSONObject(i).getString("account_id")) }
+        val network=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val currency=if(network.length()>0) network.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
-            for (i in 0 until accountRows.length()) {
-                val row = accountRows.getJSONObject(i)
-                val id = row.getString("id")
-                add(LiveNetFinancialAccount(id, row.optString("account_key"), row.optString("account_name"),
-                    row.optString("account_type"), row.optString("currency_code"), balances[id] ?: 0L, row.optBoolean("is_active"), id in openedAccounts))
+            for(i in 0 until accounts.length()){
+                val row=accounts.getJSONObject(i);val id=row.getString("id")
+                add(LiveNetFinancialAccount(id,row.optString("account_type"),row.optString("name"),row.optString("account_type"),
+                    currency,balanceMap[id]?:0L,row.optBoolean("is_active"),id in opened))
             }
         }
     }
 
     suspend fun fetchFinancialEntries(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetFinancialEntry> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/financial_entries?network_id=eq.$networkId&select=id,account_id,entry_type,amount_minor,description,created_at,related_entry_id&order=created_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken)
+        val rows=get("rest/v1/financial_postings?network_id=eq.$networkId&select=transaction_id,account_id,debit_amount,credit_amount,financial_accounts(account_type),financial_transactions!inner(transaction_type,description,occurred_at)&order=created_at.desc&limit=${(limit.coerceIn(1,200))*4}",session.accessToken)
         buildList {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                add(LiveNetFinancialEntry(row.getString("id"), row.getString("account_id"), row.optString("entry_type"),
-                    row.optLong("amount_minor"), row.optString("description"), row.optString("created_at"), if (row.isNull("related_entry_id")) null else row.optString("related_entry_id")))
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i);val tx=row.optJSONObject("financial_transactions")?:continue
+                val accountType=row.optJSONObject("financial_accounts")?.optString("account_type").orEmpty()
+                val txType=tx.optString("transaction_type")
+                val debit=row.optDouble("debit_amount");val credit=row.optDouble("credit_amount")
+                val type=when(txType){
+                    "income" -> if(accountType=="income") "INCOME" else null
+                    "expense" -> if(accountType=="expense") "EXPENSE" else null
+                    "transfer" -> if(debit>0) "TRANSFER_IN" else "TRANSFER_OUT"
+                    "contribution" -> if(accountType=="personal" && credit>0) "PERSONAL_CONTRIBUTION" else null
+                    "withdrawal" -> if(accountType=="personal" && debit>0) "PERSONAL_WITHDRAWAL" else null
+                    "opening_balance" -> if(accountType=="personal" && credit>0 || accountType!="personal" && debit>0) "OPENING_BALANCE" else null
+                    "maintenance_allocation" -> if(accountType=="maintenance" && credit>0) "MAINTENANCE_ALLOCATION" else null
+                    "adjustment" -> if(debit>0) "ADJUSTMENT_OUT" else "ADJUSTMENT_IN"
+                    else -> null
+                } ?: continue
+                val amount=if(type in listOf("INCOME","PERSONAL_CONTRIBUTION","OPENING_BALANCE","TRANSFER_IN","MAINTENANCE_ALLOCATION","ADJUSTMENT_IN")) credit-debit else debit-credit
+                add(LiveNetFinancialEntry(row.getString("transaction_id"),row.getString("account_id"),type,
+                    kotlin.math.round(kotlin.math.abs(amount)*100).toLong(),tx.optString("description"),tx.optString("occurred_at")))
             }
         }
     }
 
     suspend fun postFinancialTransfer(
-        session: LiveNetSession,
-        sourceAccountId: String,
-        destinationAccountId: String,
-        amountMinor: Long,
-        description: String,
-        clientTransferId: String
-    ) = callRpc("post_financial_transfer_idempotent", session, JSONObject()
-        .put("p_source_account_id", sourceAccountId)
-        .put("p_destination_account_id", destinationAccountId)
-        .put("p_amount_minor", amountMinor)
-        .put("p_description", description.trim())
-        .put("p_client_transfer_id", clientTransferId))
+        session: LiveNetSession, sourceAccountId: String, destinationAccountId: String,
+        amountMinor: Long, description: String, clientTransferId: String
+    ) = callRpc("live_net_post_account_transfer",session,JSONObject()
+        .put("p_source_account_id",sourceAccountId).put("p_destination_account_id",destinationAccountId)
+        .put("p_amount",java.math.BigDecimal.valueOf(amountMinor,2)).put("p_description",description.trim())
+        .put("p_idempotency_key",clientTransferId))
 
     suspend fun reverseFinancialEntry(session: LiveNetSession, entryId: String, reason: String) =
-        callRpc("reverse_financial_entry", session, JSONObject()
-            .put("p_entry_id", entryId).put("p_reason", reason.trim()))
+        callRpc("live_net_reverse_financial_transaction",session,JSONObject().put("p_transaction_id",entryId).put("p_reason",reason.trim()))
 
     suspend fun reverseFinancialTransfer(session: LiveNetSession, entryId: String, reason: String) =
-        callRpc("reverse_financial_transfer", session, JSONObject()
-            .put("p_transfer_entry_id", entryId).put("p_reason", reason.trim()))
+        callRpc("live_net_reverse_financial_transaction",session,JSONObject().put("p_transaction_id",entryId).put("p_reason",reason.trim()))
 
     suspend fun postFinancialEntry(session: LiveNetSession, accountId: String, entryType: String, amountMinor: Long, description: String, clientEntryId: String) =
-        callRpc("post_financial_entry", session, JSONObject()
-            .put("p_account_id", accountId).put("p_entry_type", entryType)
-            .put("p_amount_minor", amountMinor).put("p_description", description.trim())
-            .put("p_client_entry_id", clientEntryId))
+        callRpc("live_net_post_account_entry",session,JSONObject()
+            .put("p_account_id",accountId).put("p_entry_type",entryType)
+            .put("p_amount",java.math.BigDecimal.valueOf(amountMinor,2)).put("p_description",description.trim())
+            .put("p_idempotency_key",clientEntryId))
 
     suspend fun fetchNetworkStores(
         session: LiveNetSession,
