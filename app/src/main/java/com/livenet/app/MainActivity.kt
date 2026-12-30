@@ -76,6 +76,20 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     var checkingSession by remember { mutableStateOf(true) }
     var accessError by remember { mutableStateOf<String?>(null) }
 
+    DisposableEffect(session?.accessToken, access?.networkId) {
+        val activeSession = session
+        val activeNetworkId = access?.networkId
+        val realtime = if (activeSession != null && !activeNetworkId.isNullOrBlank()) {
+            com.livenet.app.data.LiveNetRealtimeClient(
+                BuildConfig.SUPABASE_URL,
+                BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                activeSession.accessToken,
+                activeNetworkId
+            ) { com.livenet.app.data.LiveNetRealtimeEvents.signalChange() }.also { it.connect() }
+        } else null
+        onDispose { realtime?.close() }
+    }
+
     val redirectUri by authRedirect.collectAsState()
     LaunchedEffect(redirectUri) {
         val uri = redirectUri ?: return@LaunchedEffect
@@ -241,6 +255,8 @@ private fun ViewerPortalPage(
         }
     }
     LaunchedEffect(networkId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -560,6 +576,17 @@ private fun AuthScreen(
     }
 }
 
+@Composable
+private fun LiveNetRealtimeRefresh(networkId: String, onRefresh: () -> Unit) {
+    val latestRefresh by rememberUpdatedState(onRefresh)
+    LaunchedEffect(networkId) {
+        var firstEmission = true
+        com.livenet.app.data.LiveNetRealtimeEvents.version.collect {
+            if (firstEmission) firstEmission = false else latestRefresh()
+        }
+    }
+}
+
 private fun schedulePeriodicSync(context: android.content.Context, networkId: String) {
     val constraints = androidx.work.Constraints.Builder()
         .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()
@@ -605,7 +632,8 @@ private fun Dashboard(
     var recentEntries by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialEntry>>(emptyList()) }
     var summaryError by remember { mutableStateOf<String?>(null) }
     var summaryLoading by remember { mutableStateOf(true) }
-    LaunchedEffect(networkId, session.userId) {
+    val realtimeVersion by com.livenet.app.data.LiveNetRealtimeEvents.version.collectAsState()
+    LaunchedEffect(networkId, session.userId, realtimeVersion) {
         summaryLoading = true
         runCatching {
             val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone))
@@ -1008,6 +1036,7 @@ private fun UserManagementPage(
         }
     }
     LaunchedEffect(networkId, session.userId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
 
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1176,6 +1205,7 @@ private fun CardManagementPage(
         }
     }
     LaunchedEffect(networkId, session.userId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
 
     fun digits(code: String): Int = when (code.uppercase()) {
         "JPY", "KRW", "CLP", "VND", "ISK", "UGX", "XAF", "XOF" -> 0
@@ -1450,6 +1480,7 @@ private fun FinancePage(
         }
     }
     LaunchedEffect(networkId, session.userId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
 
     fun currencyDigits(code: String): Int = when (code.uppercase()) {
         "JPY", "KRW", "CLP", "VND", "ISK", "UGX", "XAF", "XOF" -> 0
@@ -2149,6 +2180,7 @@ private fun StorePortalPage(
         refresh()
         schedulePeriodicSync(context.applicationContext, networkId)
     }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
     DisposableEffect(database) { onDispose { database.close() } }
 
     Column(modifier.background(Deep).padding(16.dp)) {
@@ -2355,6 +2387,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
             .onFailure { applicationError = it.message ?: "تعذر تحميل طلبات الانضمام" }
         cloudLoading = false
     }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
 
     DisposableEffect(database) { onDispose { database.close() } }
 
