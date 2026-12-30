@@ -90,7 +90,11 @@ class LiveNetRealtimeClient(
                     "postgres_changes" -> onChange()
                     "phx_reply" -> {
                         val payload = message.optJSONObject("payload")
-                        if (payload?.optString("status") == "error") scheduleReconnect()
+                        if (payload?.optString("status") == "error") {
+                            if (socket === webSocket) socket = null
+                            webSocket.close(4001, "Realtime subscription rejected")
+                            scheduleReconnect()
+                        }
                     }
                 }
             }
