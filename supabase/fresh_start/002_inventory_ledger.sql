@@ -16,6 +16,8 @@ create table if not exists public.inventory_items (
 create unique index if not exists inventory_items_network_sku_uq
   on public.inventory_items(network_id, lower(sku)) where sku is not null;
 
+create unique index if not exists stores_id_network_uq on public.stores(id, network_id);
+
 create table if not exists public.stock_movements (
   id uuid primary key default gen_random_uuid(),
   network_id uuid not null references public.networks(id) on delete cascade,
@@ -33,7 +35,6 @@ create table if not exists public.stock_movements (
   foreign key (item_id, network_id) references public.inventory_items(id, network_id),
   unique (network_id, idempotency_key)
 );
-create unique index if not exists stores_id_network_uq on public.stores(id, network_id);
 create index if not exists stock_movements_store_item_time_idx
   on public.stock_movements(store_id, item_id, occurred_at, created_at);
 
