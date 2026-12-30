@@ -68,11 +68,11 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 
 create or replace function public.live_net_can_access_operations(p_network_id uuid)
-returns boolean language sql stable security definer set search_path = '' as $
+returns boolean language sql stable security definer set search_path = '' as $ln_can_access$
   select exists (select 1 from public.network_memberships m
     where m.network_id=p_network_id and m.user_id=auth.uid()
       and m.status='active' and m.role in ('owner','admin','operator'));
-$;
+$ln_can_access$;
 
 create or replace function public.live_net_create_network(p_name text, p_currency_code text default 'SAR')
 returns uuid language plpgsql security definer set search_path = '' as $$
