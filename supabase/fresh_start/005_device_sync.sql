@@ -58,7 +58,15 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
   select id into v_event_id from public.sync_events where network_id = p_network_id and idempotency_key = p_idempotency_key;
-  if v_event_id is not null then return v_event_id; end if;
+  if v_event_id is not null then
+    if not exists (select 1 from public.sync_events where id = v_event_id
+      and device_id = p_device_id and event_type = trim(p_event_type)
+      and entity_type = trim(p_entity_type) and entity_id = trim(p_entity_id)
+      and payload = coalesce(p_payload,'{}'::jsonb)) then
+      raise exception 'Sync idempotency key was reused with different event details';
+    end if;
+    return v_event_id;
+  end if;
   insert into public.sync_events(network_id, device_id, actor_user_id, event_type, entity_type, entity_id, payload, idempotency_key)
   values (p_network_id, p_device_id, auth.uid(), trim(p_event_type), trim(p_entity_type), trim(p_entity_id),
     coalesce(p_payload,'{}'::jsonb), p_idempotency_key) returning id into v_event_id;
