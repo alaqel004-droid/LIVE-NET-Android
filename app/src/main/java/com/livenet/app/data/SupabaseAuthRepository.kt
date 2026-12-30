@@ -812,7 +812,7 @@ class SupabaseAuthRepository(context: Context) {
             "auth/v1/signup?redirect_to=$redirect",
             JSONObject().put("email", email.trim())
                 .put("password", password)
-                .put("data", JSONObject().put("full_name", fullName.trim()))
+                .put("data", JSONObject().put("display_name", fullName.trim()))
         )
         if (!result.has("access_token") || !result.has("refresh_token")) return@withContext null
         parseSession(result).also { sessions.save(it) }
