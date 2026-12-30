@@ -4,7 +4,7 @@ This folder contains a clean, independent schema for LIVE NET.
 
 ## Recommended installation
 
-Use **INSTALL_ALL.sql** for a single ordered installation. It contains migrations 001–011 in sequence, each enclosed in its own transaction.
+Use **INSTALL_ALL.sql** for a single ordered installation. It contains migrations 001–012 in sequence, each enclosed in its own transaction.
 
 - [Open consolidated installation SQL](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/supabase/fresh_start/INSTALL_ALL.sql)
 - [Read the database blueprint](https://github.com/alaqel004-droid/LIVE-NET-Android/blob/main/docs/NEW_DATABASE_BLUEPRINT.md)
