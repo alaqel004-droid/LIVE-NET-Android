@@ -58,7 +58,8 @@ begin
   into v_balance
   from public.financial_account_balances b
   where b.network_id = p_network_id
-    and b.account_type in ('cashbox','bank','network_fund');
+    and b.account_type in ('cashbox','bank','network_fund')
+    and b.account_key <> 'MAINTENANCE_FUND';
 
   select coalesce(b.balance_minor,0)
   into v_maintenance
