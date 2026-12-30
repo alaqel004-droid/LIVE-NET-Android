@@ -7,6 +7,13 @@ alter table public.financial_postings add constraint financial_postings_account_
   foreign key (account_id, network_id) references public.financial_accounts(id, network_id);
 alter table public.payment_receipts add constraint payment_receipts_account_network_fk
   foreign key (account_id, network_id) references public.financial_accounts(id, network_id);
+alter table public.maintenance_allocations add constraint maintenance_allocations_id_network_uq unique (id, network_id);
+alter table public.maintenance_allocations add constraint maintenance_allocations_source_network_fk
+  foreign key (source_account_id, network_id) references public.financial_accounts(id, network_id);
+alter table public.maintenance_allocations add constraint maintenance_allocations_target_network_fk
+  foreign key (maintenance_account_id, network_id) references public.financial_accounts(id, network_id);
+alter table public.maintenance_allocations add constraint maintenance_allocations_transaction_network_fk
+  foreign key (financial_transaction_id, network_id) references public.financial_transactions(id, network_id);
 
 create or replace function public.live_net_reject_ledger_mutation()
 returns trigger language plpgsql set search_path = '' as $$
