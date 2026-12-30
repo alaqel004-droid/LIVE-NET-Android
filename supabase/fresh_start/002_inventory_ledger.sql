@@ -112,6 +112,10 @@ begin
   return v_movement_id;
 end; $$;
 
+drop trigger if exists inventory_items_touch_updated_at on public.inventory_items;
+create trigger inventory_items_touch_updated_at before update on public.inventory_items
+for each row execute function public.live_net_touch_updated_at();
+
 alter table public.inventory_items enable row level security;
 alter table public.stock_movements enable row level security;
 
