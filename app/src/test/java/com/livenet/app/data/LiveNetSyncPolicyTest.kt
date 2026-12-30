@@ -16,6 +16,15 @@ class LiveNetSyncPolicyTest {
     }
 
     @Test
+    fun rejectsMalformedFinancialPayloadsBeforeSendingThem() {
+        assertTrue(LiveNetSyncPolicy.isValidFinancialEntryPayload("INCOME", "account-id", 1250L, "entry-id"))
+        assertFalse(LiveNetSyncPolicy.isValidFinancialEntryPayload("INCOME", "", 1250L, "entry-id"))
+        assertFalse(LiveNetSyncPolicy.isValidFinancialEntryPayload("EXPENSE", "account-id", 0L, "entry-id"))
+        assertFalse(LiveNetSyncPolicy.isValidFinancialEntryPayload("EXPENSE", "account-id", 1250L, ""))
+        assertFalse(LiveNetSyncPolicy.isValidFinancialEntryPayload("TRANSFER", "account-id", 1250L, "entry-id"))
+    }
+
+    @Test
     fun keepsSpecialFinancialWorkflowsOutOfTheGenericEntryRpc() {
         listOf(
             "TRANSFER",
