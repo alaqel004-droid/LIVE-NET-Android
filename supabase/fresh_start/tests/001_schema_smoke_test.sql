@@ -1,5 +1,5 @@
 -- LIVE NET fresh-start schema smoke checks.
--- Run only after applying 001 through 011 in numeric order.
+-- Run only after applying 001 through 012 in numeric order.
 -- This script is read-only and creates no business or sample records.
 do $$
 declare
@@ -23,6 +23,19 @@ begin
       raise exception 'RLS is not enabled on public.%', v_table;
     end if;
   end loop;
+
+  if to_regclass('public.financial_account_balances') is null
+     or to_regclass('public.card_batch_balances') is null
+     or to_regclass('public.card_store_balances') is null then
+    raise exception 'One or more required balance views are missing';
+  end if;
+  if exists(select 1 from pg_publication where pubname='supabase_realtime')
+     and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='store_orders') then
+    raise exception 'Realtime publication is missing store_orders';
+  end if;
+  if not exists(select 1 from pg_trigger where tgname='card_store_movements_append_only' and not tgisinternal) then
+    raise exception 'Store card movement append-only trigger is missing';
+  end if;
 
   if to_regprocedure('public.live_net_create_network(text,text)') is null then
     raise exception 'Missing network creation RPC';
