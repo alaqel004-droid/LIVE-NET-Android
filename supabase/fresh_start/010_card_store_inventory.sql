@@ -16,6 +16,9 @@ create table if not exists public.card_store_movements (
   unique(network_id,idempotency_key)
 );
 create index if not exists card_store_movements_store_idx on public.card_store_movements(store_id,product_id,created_at desc);
+drop trigger if exists card_store_movements_append_only on public.card_store_movements;
+create trigger card_store_movements_append_only before update or delete on public.card_store_movements
+for each row execute function public.live_net_reject_ledger_mutation();
 
 create or replace view public.card_store_balances with (security_invoker=true) as
 select m.network_id,m.store_id,m.product_id,
