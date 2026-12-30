@@ -252,7 +252,7 @@ class SupabaseAuthRepository(context: Context) {
         name: String,
         contactName: String,
         phone: String
-    ) = callRpc("create_network_store", session, JSONObject()
+    ) = callRpc("live_net_create_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId)
         .put("p_name", name).put("p_contact_name", contactName).put("p_phone", phone))
 
@@ -260,7 +260,7 @@ class SupabaseAuthRepository(context: Context) {
         session: LiveNetSession,
         networkId: String,
         storeId: String
-    ) = callRpc("archive_network_store", session, JSONObject()
+    ) = callRpc("live_net_archive_store", session, JSONObject()
         .put("p_network_id", networkId).put("p_store_id", storeId))
 
     suspend fun fetchJoinableNetworks(
@@ -658,7 +658,7 @@ class SupabaseAuthRepository(context: Context) {
         networkId: String
     ): List<LiveNetStore> = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/stores?network_id=eq.$networkId&select=id,name,contact_name,phone,archived_at&order=name.asc",
+            "rest/v1/stores?network_id=eq.$networkId&select=id,name,contact_name,phone,status&order=name.asc",
             session.accessToken
         )
         buildList {
@@ -669,7 +669,7 @@ class SupabaseAuthRepository(context: Context) {
                     name = row.optString("name"),
                     contactName = row.optString("contact_name"),
                     phone = row.optString("phone"),
-                    archived = !row.isNull("archived_at")
+                    archived = row.optString("status") == "archived"
                 ))
             }
         }
@@ -680,7 +680,7 @@ class SupabaseAuthRepository(context: Context) {
         storeId: String
     ): List<LiveNetOrder> = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/orders?store_id=eq.$storeId&select=id,store_id,item_description,quantity,total_minor,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
+            "rest/v1/store_orders?store_id=eq.$storeId&select=id,store_id,item_description,quantity,total_amount,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
             session.accessToken
         )
         buildList {
@@ -692,7 +692,7 @@ class SupabaseAuthRepository(context: Context) {
                     storeName = row.optJSONObject("stores")?.optString("name").orEmpty().ifBlank { "بقالة" },
                     description = row.optString("item_description"),
                     quantity = row.optInt("quantity"),
-                    totalMinor = row.optLong("total_minor"),
+                    totalMinor = kotlin.math.round(row.optDouble("total_amount") * 100.0).toLong(),
                     status = row.optString("status"),
                     createdAt = row.optString("created_at"),
                     rejectionReason = row.optString("rejection_reason")
@@ -706,7 +706,7 @@ class SupabaseAuthRepository(context: Context) {
         networkId: String
     ): List<LiveNetOrder> = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/orders?network_id=eq.$networkId&select=id,store_id,item_description,quantity,total_minor,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
+            "rest/v1/store_orders?network_id=eq.$networkId&select=id,store_id,item_description,quantity,total_amount,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
             session.accessToken
         )
         buildList {
@@ -718,7 +718,7 @@ class SupabaseAuthRepository(context: Context) {
                     storeName = row.optJSONObject("stores")?.optString("name").orEmpty().ifBlank { "بقالة" },
                     description = row.optString("item_description"),
                     quantity = row.optInt("quantity"),
-                    totalMinor = row.optLong("total_minor"),
+                    totalMinor = kotlin.math.round(row.optDouble("total_amount") * 100.0).toLong(),
                     status = row.optString("status"),
                     createdAt = row.optString("created_at"),
                     rejectionReason = row.optString("rejection_reason")
@@ -734,19 +734,19 @@ class SupabaseAuthRepository(context: Context) {
         description: String,
         quantity: Int,
         totalMinor: Long
-    ) = callRpc("submit_store_order_idempotent", session, JSONObject()
+    ) = callRpc("live_net_submit_store_order", session, JSONObject()
         .put("p_store_id", storeId)
         .put("p_client_request_id", clientRequestId)
         .put("p_item_description", description)
         .put("p_quantity", quantity)
-        .put("p_total_minor", totalMinor))
+        .put("p_total_amount", java.math.BigDecimal.valueOf(totalMinor, 2)))
 
     suspend fun reviewStoreOrder(
         session: LiveNetSession,
         orderId: String,
         approved: Boolean,
         rejectionReason: String
-    ) = callRpc("review_store_order", session, JSONObject()
+    ) = callRpc("live_net_review_store_order", session, JSONObject()
         .put("p_order_id", orderId)
         .put("p_approve", approved)
         .put("p_rejection_reason", if (approved) JSONObject.NULL else rejectionReason))
