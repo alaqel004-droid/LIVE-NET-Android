@@ -12,8 +12,8 @@ android {
         applicationId = "com.livenet.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://birdirqxcoclpzsucofd.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_4t2Tusg9RLh_-N1Xti_0ag_TXmGNaOm\"")
     }
