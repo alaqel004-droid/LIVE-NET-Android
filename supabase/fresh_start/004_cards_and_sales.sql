@@ -92,7 +92,7 @@ alter table public.payment_receipts
 create or replace function public.live_net_record_card_payment(
   p_network_id uuid, p_sale_id uuid, p_receiving_account_id uuid, p_income_account_id uuid,
   p_amount numeric, p_payment_method text, p_idempotency_key text, p_reference text default null
-) returns uuid language plpgsql security definer set search_path = '' as $
+) returns uuid language plpgsql security definer set search_path = '' as $ln_receipt$
 declare
   v_receipt_id uuid;
   v_sale_total numeric(18,2);
@@ -144,7 +144,7 @@ begin
     p_reference, p_idempotency_key, auth.uid(), v_transaction_id)
   returning id into v_receipt_id;
   return v_receipt_id;
-end; $;
+end; $ln_receipt$;
 
 create or replace function public.live_net_receive_card_batch(
   p_network_id uuid, p_product_id uuid, p_batch_code text, p_quantity integer,
