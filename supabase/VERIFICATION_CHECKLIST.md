@@ -1,6 +1,6 @@
 # LIVE NET staging verification checklist
 
-Run these checks against a **disposable staging project** after applying migrations 001–024 in order. Do not use production data for first-pass tests.
+Run these checks against a **disposable staging project** after applying migrations 001–025 in order. Do not use production data for first-pass tests.
 
 ## Identity and roles
 - [ ] First authenticated user can bootstrap exactly one network.
