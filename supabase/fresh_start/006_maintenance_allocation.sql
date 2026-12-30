@@ -66,7 +66,16 @@ begin
   if v_amount <= 0 then raise exception 'Calculated allocation is zero'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
   select financial_transaction_id into v_existing from public.maintenance_allocations where network_id = p_network_id and idempotency_key = p_idempotency_key;
-  if v_existing is not null then return v_existing; end if;
+  if v_existing is not null then
+    if not exists (select 1 from public.maintenance_allocations where network_id = p_network_id
+      and idempotency_key = p_idempotency_key and source_account_id = p_source_account_id
+      and maintenance_account_id = p_maintenance_account_id and profit_base = p_profit_base
+      and allocation_percent = v_percent and allocated_amount = v_amount
+      and period_start is not distinct from p_period_start and period_end is not distinct from p_period_end) then
+      raise exception 'Maintenance allocation idempotency key was reused with different details';
+    end if;
+    return v_existing;
+  end if;
   insert into public.financial_transactions(network_id, transaction_type, description, reference, idempotency_key, created_by)
     values (p_network_id, 'maintenance_allocation', 'Allocation to maintenance and development fund',
       coalesce(p_period_start::text || ' - ' || p_period_end::text, 'Profit allocation'), 'maintenance:' || p_idempotency_key, auth.uid())
