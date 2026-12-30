@@ -27,4 +27,4 @@ Use **INSTALL_ALL.sql** for a single ordered installation. It contains migration
 - Do not expose the service-role key in the Android application or repository.
 - Authentication email redirect/deep-link configuration is an application/Supabase Auth setting and is not changed by these database migrations.
 - Personal account profit split percentages remain unset until explicitly configured. The maintenance allocation percentage is also unset by default.
-- Realtime publication setup is conditional: the script adds `sync_events` when the standard `supabase_realtime` publication exists. Client subscriptions still need to be configured and tested in the Android app.
+- Realtime publication setup is conditional: migration 012 adds the network-scoped business tables to the standard `supabase_realtime` publication when it exists. The Android app now opens a foreground WebSocket subscription and refreshes the active screen when changes arrive. Offline store/order outbox delivery still uses WorkManager as a fallback; verify two-device behavior against the deployed Supabase project before production.
