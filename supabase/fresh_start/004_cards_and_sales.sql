@@ -142,7 +142,11 @@ create or replace function public.live_net_receive_card_batch(
   p_network_id uuid, p_product_id uuid, p_batch_code text, p_quantity integer,
   p_unit_cost numeric, p_idempotency_key text
 ) returns uuid language plpgsql security definer set search_path = '' as $$
-declare v_batch_id uuid;
+declare
+  v_batch_id uuid;
+  v_existing_product uuid;
+  v_existing_quantity integer;
+  v_existing_cost numeric(18,2);
 begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   if p_quantity <= 0 or p_unit_cost < 0 then raise exception 'Invalid batch quantity or cost'; end if;
@@ -150,8 +154,18 @@ begin
     raise exception 'Card product not found or inactive';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
-  select id into v_batch_id from public.card_batches where network_id = p_network_id and batch_code = p_batch_code;
-  if v_batch_id is not null then return v_batch_id; end if;
+  select id, product_id, received_quantity, unit_cost
+    into v_batch_id, v_existing_product, v_existing_quantity, v_existing_cost
+    from public.card_batches where network_id = p_network_id and batch_code = trim(p_batch_code);
+  if v_batch_id is not null then
+    if v_existing_product <> p_product_id or v_existing_quantity <> p_quantity or v_existing_cost <> p_unit_cost
+       or not exists (select 1 from public.card_inventory_movements
+         where network_id = p_network_id and batch_id = v_batch_id
+           and movement_type = 'receipt' and idempotency_key = p_idempotency_key) then
+      raise exception 'Batch code already exists with different receipt details';
+    end if;
+    return v_batch_id;
+  end if;
   insert into public.card_batches(network_id, product_id, batch_code, received_quantity, unit_cost, created_by)
     values (p_network_id, p_product_id, trim(p_batch_code), p_quantity, p_unit_cost, auth.uid()) returning id into v_batch_id;
   insert into public.card_inventory_movements(network_id, batch_id, movement_type, quantity, idempotency_key, created_by)
@@ -165,6 +179,7 @@ create or replace function public.live_net_sell_cards(
 ) returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   v_sale_id uuid;
+  v_existing_sale public.card_sales%rowtype;
   v_remaining integer := p_quantity;
   v_take integer;
   v_batch record;
@@ -183,8 +198,16 @@ begin
     raise exception 'Card product not found or inactive'; end if;
   if p_quantity <= 0 or p_unit_price < 0 then raise exception 'Invalid sale quantity or price'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
-  select id into v_sale_id from public.card_sales where network_id = p_network_id and idempotency_key = p_idempotency_key;
-  if v_sale_id is not null then return v_sale_id; end if;
+  select * into v_existing_sale from public.card_sales
+    where network_id = p_network_id and idempotency_key = p_idempotency_key;
+  if found then
+    if v_existing_sale.store_id <> p_store_id or v_existing_sale.product_id <> p_product_id
+       or v_existing_sale.quantity <> p_quantity or v_existing_sale.unit_price <> p_unit_price
+       or v_existing_sale.customer_reference is distinct from p_customer_reference then
+      raise exception 'Sale idempotency key was reused with different details';
+    end if;
+    return v_existing_sale.id;
+  end if;
   perform pg_advisory_xact_lock(hashtextextended(p_product_id::text,0));
   insert into public.card_sales(network_id, store_id, product_id, quantity, unit_price, customer_reference, idempotency_key, sold_by)
     values (p_network_id, p_store_id, p_product_id, p_quantity, p_unit_price, p_customer_reference, p_idempotency_key, auth.uid())
