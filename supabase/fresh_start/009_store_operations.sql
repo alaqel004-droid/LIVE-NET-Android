@@ -46,14 +46,17 @@ grant select on public.store_access_requests, public.store_orders to authenticat
 create or replace function public.live_net_create_store(
   p_network_id uuid, p_store_id uuid, p_name text, p_contact_name text default null, p_phone text default null
 ) returns uuid language plpgsql security definer set search_path = '' as $ln_create_store$
+declare v_id uuid;
 begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   if p_name is null or length(trim(p_name)) not between 1 and 120 then raise exception 'Invalid store name'; end if;
   insert into public.stores(id,network_id,name,contact_name,phone)
     values (coalesce(p_store_id,gen_random_uuid()),p_network_id,trim(p_name),nullif(trim(p_contact_name),''),nullif(trim(p_phone),''))
     on conflict (id) do update set name=excluded.name,contact_name=excluded.contact_name,phone=excluded.phone,status='active'
-    returning id into p_store_id;
-  return p_store_id;
+      where public.stores.network_id=excluded.network_id
+    returning id into v_id;
+  if v_id is null then raise exception 'Store id already belongs to another network'; end if;
+  return v_id;
 end; $ln_create_store$;
 
 create or replace function public.live_net_archive_store(p_network_id uuid,p_store_id uuid)
