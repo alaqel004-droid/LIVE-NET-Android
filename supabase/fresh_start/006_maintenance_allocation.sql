@@ -70,6 +70,7 @@ declare
   v_amount numeric(18,2);
   v_tx_id uuid;
   v_existing uuid;
+  v_source_balance numeric(18,2);
 begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   if p_profit_base is null or p_profit_base <= 0 then raise exception 'Profit base must be positive'; end if;
@@ -81,6 +82,8 @@ begin
   if not exists (select 1 from public.financial_accounts where id = p_maintenance_account_id and network_id = p_network_id and is_active and account_type = 'maintenance') then raise exception 'Invalid maintenance account'; end if;
   v_amount := round(p_profit_base * v_percent / 100, 2);
   if v_amount <= 0 then raise exception 'Calculated allocation is zero'; end if;
+  select coalesce(sum(debit_amount-credit_amount),0) into v_source_balance from public.financial_postings where network_id=p_network_id and account_id=p_source_account_id;
+  if v_source_balance < v_amount then raise exception 'Insufficient balance in the source account for maintenance allocation'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
   select financial_transaction_id into v_existing from public.maintenance_allocations where network_id = p_network_id and idempotency_key = p_idempotency_key;
   if v_existing is not null then
