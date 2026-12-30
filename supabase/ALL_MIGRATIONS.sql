@@ -1,0 +1,1645 @@
+-- LIVE NET database setup
+-- Ordered concatenation of migrations 001-008. Apply ONLY to the dedicated empty LIVE NET Supabase project.
+-- Do not run on a legacy database or a project containing existing data.
+
+-- ===== 001_initial_schema.sql =====
+-- LIVE NET: clean initial schema for the new application.
+-- Apply only to a NEW, empty Supabase project. Do not run on the legacy database.
+-- Supabase Auth supplies auth.users; never store passwords in application tables.
+
+begin;
+
+create extension if not exists pgcrypto;
+
+create table public.networks (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  currency_code text not null,
+  timezone text not null default 'Asia/Aden',
+  created_at timestamptz not null default now(),
+  is_active boolean not null default true
+);
+
+create table public.user_profiles (
+  user_id uuid primary key references auth.users(id) on delete restrict,
+  full_name text not null default '',
+  phone text,
+  role text not null default 'pending'
+    check (role in ('pending','admin','operator','store_user','viewer')),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.network_members (
+  network_id uuid not null references public.networks(id) on delete restrict,
+  user_id uuid not null references public.user_profiles(user_id) on delete restrict,
+  member_role text not null check (member_role in ('admin','operator','viewer')),
+  created_at timestamptz not null default now(),
+  primary key (network_id,user_id)
+);
+
+create table public.stores (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  name text not null,
+  contact_name text not null default '',
+  phone text not null default '',
+  is_active boolean not null default true,
+  archived_at timestamptz,
+  created_at timestamptz not null default now(),
+  created_by uuid references auth.users(id) on delete set null
+);
+
+create table public.store_members (
+  store_id uuid not null references public.stores(id) on delete restrict,
+  user_id uuid not null references public.user_profiles(user_id) on delete restrict,
+  member_role text not null default 'owner' check (member_role in ('owner','staff')),
+  created_at timestamptz not null default now(),
+  primary key (store_id,user_id)
+);
+
+create table public.store_applications (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  applicant_user_id uuid not null references auth.users(id) on delete restrict,
+  store_name text not null,
+  contact_name text not null default '',
+  phone text not null default '',
+  status text not null default 'PENDING' check (status in ('PENDING','APPROVED','REJECTED')),
+  review_note text,
+  reviewed_by uuid references auth.users(id) on delete restrict,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (network_id,applicant_user_id,id)
+);
+
+create table public.orders (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  store_id uuid not null references public.stores(id) on delete restrict,
+  created_by uuid not null references auth.users(id) on delete restrict,
+  item_description text not null,
+  quantity integer not null check (quantity > 0),
+  total_minor bigint not null default 0 check (total_minor >= 0),
+  status text not null default 'PENDING' check (status in ('PENDING','APPROVED','REJECTED','CANCELLED')),
+  rejection_reason text,
+  reviewed_by uuid references auth.users(id) on delete restrict,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table public.card_products (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  name text not null,
+  denomination_minor bigint not null check (denomination_minor > 0),
+  currency_code text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table public.card_batches (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  product_id uuid not null references public.card_products(id) on delete restrict,
+  batch_label text not null,
+  quantity_received integer not null check (quantity_received > 0),
+  quantity_remaining integer not null check (quantity_remaining >= 0 and quantity_remaining <= quantity_received),
+  unit_cost_minor bigint not null default 0 check (unit_cost_minor >= 0),
+  received_at timestamptz not null default now(),
+  created_by uuid references auth.users(id) on delete restrict
+);
+
+create table public.card_sales (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  store_id uuid not null references public.stores(id) on delete restrict,
+  product_id uuid not null references public.card_products(id) on delete restrict,
+  quantity integer not null check (quantity > 0),
+  unit_price_minor bigint not null check (unit_price_minor >= 0),
+  total_minor bigint generated always as (quantity::bigint * unit_price_minor) stored,
+  sold_at timestamptz not null default now(),
+  created_by uuid not null references auth.users(id) on delete restrict
+);
+
+create table public.financial_accounts (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  account_key text not null,
+  account_name text not null,
+  account_type text not null check (account_type in ('cashbox','bank','network_fund','personal')),
+  owner_user_id uuid references auth.users(id) on delete restrict,
+  currency_code text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (network_id,account_key)
+);
+
+create table public.financial_entries (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  account_id uuid not null references public.financial_accounts(id) on delete restrict,
+  entry_type text not null check (entry_type in
+    ('INCOME','EXPENSE','TRANSFER_IN','TRANSFER_OUT','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL','REVERSAL')),
+  amount_minor bigint not null check (amount_minor > 0),
+  currency_code text not null,
+  description text not null default '',
+  related_entry_id uuid references public.financial_entries(id) on delete restrict,
+  reference_type text,
+  reference_id uuid,
+  created_by uuid not null references auth.users(id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+
+create table public.network_settings (
+  network_id uuid primary key references public.networks(id) on delete restrict,
+  maintenance_fund_percent numeric(5,2) not null default 0
+    check (maintenance_fund_percent >= 0 and maintenance_fund_percent <= 100),
+  updated_by uuid references auth.users(id) on delete restrict,
+  updated_at timestamptz not null default now()
+);
+
+create table public.devices (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  user_id uuid not null references auth.users(id) on delete restrict,
+  device_label text not null default '',
+  platform text not null default 'android',
+  last_seen_at timestamptz,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table public.sync_events (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  entity_type text not null,
+  entity_id uuid not null,
+  operation text not null check (operation in ('INSERT','UPDATE','ARCHIVE','REVIEW')),
+  payload jsonb not null,
+  actor_user_id uuid not null references auth.users(id) on delete restrict,
+  client_event_id uuid not null,
+  created_at timestamptz not null default now(),
+  unique (network_id,client_event_id)
+);
+
+create table public.audit_log (
+  id bigint generated always as identity primary key,
+  network_id uuid references public.networks(id) on delete restrict,
+  actor_user_id uuid references auth.users(id) on delete restrict,
+  action text not null,
+  entity_type text not null,
+  entity_id uuid,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index orders_network_status_created_idx on public.orders(network_id,status,created_at desc);
+create index stores_network_active_idx on public.stores(network_id,is_active,archived_at);
+create index financial_entries_account_created_idx on public.financial_entries(account_id,created_at desc);
+create index card_sales_network_sold_idx on public.card_sales(network_id,sold_at desc);
+create index sync_events_network_created_idx on public.sync_events(network_id,created_at);
+
+-- New Auth users are pending until an administrator explicitly assigns access.
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into public.user_profiles(user_id,full_name,phone,role)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name',''),
+    nullif(new.phone,''),
+    'pending'
+  )
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_livenet on auth.users;
+create trigger on_auth_user_created_livenet
+after insert on auth.users
+for each row execute function public.handle_new_user();
+
+create or replace function public.is_network_member(p_network_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.network_members nm
+    join public.user_profiles up on up.user_id = nm.user_id
+    where nm.network_id = p_network_id
+      and nm.user_id = (select auth.uid())
+      and up.is_active
+  );
+$$;
+
+create or replace function public.is_network_admin(p_network_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.network_members nm
+    join public.user_profiles up on up.user_id = nm.user_id
+    where nm.network_id = p_network_id
+      and nm.user_id = (select auth.uid())
+      and nm.member_role = 'admin' and up.is_active
+  );
+$$;
+
+create or replace function public.is_store_member(p_store_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.store_members sm
+    join public.user_profiles up on up.user_id = sm.user_id
+    where sm.store_id = p_store_id
+      and sm.user_id = (select auth.uid()) and up.is_active
+  );
+$$;
+
+-- Approval/rejection happens only on the server and only for a network admin.
+create or replace function public.review_store_order(
+  p_order_id uuid, p_approve boolean, p_rejection_reason text default null
+)
+returns public.orders
+language plpgsql security definer set search_path = ''
+as $$
+declare v_order public.orders;
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then raise exception 'ORDER_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_order.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if v_order.status <> 'PENDING' then raise exception 'ORDER_ALREADY_REVIEWED'; end if;
+  if not p_approve and coalesce(length(trim(p_rejection_reason)),0) = 0 then
+    raise exception 'REJECTION_REASON_REQUIRED';
+  end if;
+
+  update public.orders
+  set status = case when p_approve then 'APPROVED' else 'REJECTED' end,
+      rejection_reason = case when p_approve then null else trim(p_rejection_reason) end,
+      reviewed_by = (select auth.uid()), reviewed_at = now()
+  where id = p_order_id returning * into v_order;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_order.network_id,(select auth.uid()),
+          case when p_approve then 'ORDER_APPROVED' else 'ORDER_REJECTED' end,
+          'order',v_order.id,jsonb_build_object('reason',v_order.rejection_reason));
+  return v_order;
+end;
+$$;
+
+-- Financial history is append-only; corrections must be represented by reversal entries.
+create or replace function public.prevent_financial_entry_mutation()
+returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  raise exception 'FINANCIAL_ENTRIES_ARE_IMMUTABLE';
+end;
+$$;
+
+create trigger financial_entries_no_update
+before update or delete on public.financial_entries
+for each row execute function public.prevent_financial_entry_mutation();
+
+-- RLS on every application table.
+alter table public.networks enable row level security;
+alter table public.user_profiles enable row level security;
+alter table public.network_members enable row level security;
+alter table public.stores enable row level security;
+alter table public.store_members enable row level security;
+alter table public.store_applications enable row level security;
+alter table public.orders enable row level security;
+alter table public.card_products enable row level security;
+alter table public.card_batches enable row level security;
+alter table public.card_sales enable row level security;
+alter table public.financial_accounts enable row level security;
+alter table public.financial_entries enable row level security;
+alter table public.network_settings enable row level security;
+alter table public.devices enable row level security;
+alter table public.sync_events enable row level security;
+alter table public.audit_log enable row level security;
+
+create policy profiles_read_self_or_admin on public.user_profiles for select to authenticated
+using (user_id = (select auth.uid()) or exists (
+  select 1 from public.network_members nm
+  where nm.user_id = (select auth.uid()) and nm.member_role = 'admin'
+));
+create policy networks_read_member on public.networks for select to authenticated
+using (public.is_network_member(id));
+create policy network_members_read_member on public.network_members for select to authenticated
+using (public.is_network_member(network_id));
+create policy stores_read_authorized on public.stores for select to authenticated
+using (public.is_network_admin(network_id) or public.is_store_member(id));
+create policy store_members_read_authorized on public.store_members for select to authenticated
+using (user_id = (select auth.uid()) or public.is_network_admin(
+  (select s.network_id from public.stores s where s.id = store_id)
+));
+create policy applications_read_owner_or_admin on public.store_applications for select to authenticated
+using (applicant_user_id = (select auth.uid()) or public.is_network_admin(network_id));
+create policy applications_create_self on public.store_applications for insert to authenticated
+with check (applicant_user_id = (select auth.uid()) and status = 'PENDING' and reviewed_by is null and reviewed_at is null);
+create policy orders_read_authorized on public.orders for select to authenticated
+using (public.is_network_admin(network_id) or public.is_store_member(store_id));
+create policy card_products_read_member on public.card_products for select to authenticated
+using (public.is_network_member(network_id));
+create policy card_batches_admin_read on public.card_batches for select to authenticated
+using (public.is_network_admin(network_id));
+create policy card_sales_read_authorized on public.card_sales for select to authenticated
+using (public.is_network_admin(network_id) or public.is_store_member(store_id));
+create policy financial_accounts_admin_read on public.financial_accounts for select to authenticated
+using (public.is_network_admin(network_id));
+create policy financial_entries_admin_read on public.financial_entries for select to authenticated
+using (public.is_network_admin(network_id));
+create policy network_settings_admin_read on public.network_settings for select to authenticated
+using (public.is_network_admin(network_id));
+create policy devices_owner_or_admin_read on public.devices for select to authenticated
+using (user_id = (select auth.uid()) or public.is_network_admin(network_id));
+create policy sync_events_member_read on public.sync_events for select to authenticated
+using (public.is_network_member(network_id));
+create policy audit_log_admin_read on public.audit_log for select to authenticated
+using (network_id is not null and public.is_network_admin(network_id));
+
+-- Client-side direct writes to protected business tables are intentionally not granted.
+-- Use authenticated, validated RPCs for order submission, card delivery, payments,
+-- financial posting, store approval, and synchronization in subsequent migrations.
+revoke all on all tables in schema public from anon, authenticated;
+grant select on public.user_profiles, public.networks, public.network_members,
+  public.stores, public.store_members, public.store_applications, public.orders,
+  public.card_products, public.card_batches, public.card_sales,
+  public.financial_accounts, public.financial_entries, public.network_settings,
+  public.devices, public.sync_events, public.audit_log to authenticated;
+grant insert on public.store_applications to authenticated;
+grant execute on function public.is_network_member(uuid) to authenticated;
+grant execute on function public.is_network_admin(uuid) to authenticated;
+grant execute on function public.is_store_member(uuid) to authenticated;
+grant execute on function public.review_store_order(uuid,boolean,text) to authenticated;
+
+commit;
+
+-- FIRST-ADMIN BOOTSTRAP (run manually once, replacing both placeholders):
+-- 1) Create the first administrator's account using Supabase Auth.
+-- 2) Create a network row and copy its UUID.
+-- 3) Insert the administrator's user UUID and network UUID:
+-- insert into public.network_members(network_id,user_id,member_role)
+-- values ('<NETWORK_UUID>','<AUTH_USER_UUID>','admin');
+-- update public.user_profiles set role='admin' where user_id='<AUTH_USER_UUID>';
+-- Never expose the service_role key in the Android app.
+
+-- ===== 002_secure_workflows.sql =====
+-- LIVE NET: controlled application workflows and RPC-only business writes.
+-- Apply after 001_initial_schema.sql in the NEW Supabase project only.
+begin;
+
+-- A profile administrator can only see profiles sharing a network with them.
+drop policy if exists profiles_read_self_or_admin on public.user_profiles;
+create policy profiles_read_self_or_network_admin on public.user_profiles
+for select to authenticated
+using (
+  user_id = (select auth.uid())
+  or exists (
+    select 1
+    from public.network_members mine
+    join public.network_members target on target.network_id = mine.network_id
+    where mine.user_id = (select auth.uid())
+      and mine.member_role = 'admin'
+      and target.user_id = user_profiles.user_id
+  )
+);
+
+-- Prevent multiple pending applications by the same account for the same network.
+create unique index if not exists one_pending_store_application_per_user
+on public.store_applications(network_id, applicant_user_id)
+where status = 'PENDING';
+
+create index if not exists store_applications_review_queue_idx
+on public.store_applications(network_id, created_at desc)
+where status = 'PENDING';
+
+-- Submit a store application without trusting client-supplied applicant identity.
+create or replace function public.submit_store_application(
+  p_network_id uuid,
+  p_store_name text,
+  p_contact_name text default '',
+  p_phone text default ''
+)
+returns public.store_applications
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := (select auth.uid());
+  v_result public.store_applications;
+begin
+  if v_user_id is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not exists (select 1 from public.networks n where n.id = p_network_id and n.is_active) then
+    raise exception 'NETWORK_NOT_AVAILABLE';
+  end if;
+  if length(trim(coalesce(p_store_name,''))) < 2 then raise exception 'STORE_NAME_REQUIRED'; end if;
+  if exists (
+    select 1 from public.store_applications a
+    where a.network_id = p_network_id and a.applicant_user_id = v_user_id
+      and a.status = 'PENDING'
+  ) then raise exception 'APPLICATION_ALREADY_PENDING'; end if;
+
+  insert into public.store_applications(
+    network_id, applicant_user_id, store_name, contact_name, phone
+  ) values (
+    p_network_id, v_user_id, trim(p_store_name),
+    trim(coalesce(p_contact_name,'')), trim(coalesce(p_phone,''))
+  ) returning * into v_result;
+
+  return v_result;
+end;
+$$;
+
+-- Review a store application. Approval creates the store and its owner membership
+-- atomically; rejection requires a reason. Only a network administrator may review.
+create or replace function public.review_store_application(
+  p_application_id uuid,
+  p_approve boolean,
+  p_review_note text default null
+)
+returns public.store_applications
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_app public.store_applications;
+  v_store_id uuid;
+begin
+  select * into v_app
+  from public.store_applications
+  where id = p_application_id
+  for update;
+
+  if not found then raise exception 'APPLICATION_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_app.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if v_app.status <> 'PENDING' then raise exception 'APPLICATION_ALREADY_REVIEWED'; end if;
+  if not p_approve and length(trim(coalesce(p_review_note,''))) = 0 then
+    raise exception 'REJECTION_REASON_REQUIRED';
+  end if;
+
+  if p_approve then
+    insert into public.stores(
+      network_id, name, contact_name, phone, created_by
+    ) values (
+      v_app.network_id, v_app.store_name, v_app.contact_name,
+      v_app.phone, (select auth.uid())
+    ) returning id into v_store_id;
+
+    insert into public.store_members(store_id, user_id, member_role)
+    values (v_store_id, v_app.applicant_user_id, 'owner');
+
+    update public.user_profiles
+    set role = 'store_user', updated_at = now()
+    where user_id = v_app.applicant_user_id
+      and role = 'pending';
+  end if;
+
+  update public.store_applications
+  set status = case when p_approve then 'APPROVED' else 'REJECTED' end,
+      review_note = case when p_approve then null else trim(p_review_note) end,
+      reviewed_by = (select auth.uid()),
+      reviewed_at = now()
+  where id = p_application_id
+  returning * into v_app;
+
+  insert into public.audit_log(
+    network_id, actor_user_id, action, entity_type, entity_id, details
+  ) values (
+    v_app.network_id, (select auth.uid()),
+    case when p_approve then 'STORE_APPLICATION_APPROVED' else 'STORE_APPLICATION_REJECTED' end,
+    'store_application', v_app.id,
+    jsonb_build_object('store_id', v_store_id, 'note', v_app.review_note)
+  );
+
+  return v_app;
+end;
+$$;
+
+-- Store users can submit orders only for stores to which they belong.
+create or replace function public.submit_store_order(
+  p_store_id uuid,
+  p_item_description text,
+  p_quantity integer,
+  p_total_minor bigint default 0
+)
+returns public.orders
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_result public.orders;
+  v_user_id uuid := (select auth.uid());
+begin
+  if v_user_id is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_QUANTITY'; end if;
+  if p_total_minor is null or p_total_minor < 0 then raise exception 'INVALID_TOTAL'; end if;
+  if length(trim(coalesce(p_item_description,''))) < 1 then raise exception 'ITEM_DESCRIPTION_REQUIRED'; end if;
+
+  select s.network_id into v_network_id
+  from public.stores s
+  where s.id = p_store_id and s.is_active and s.archived_at is null;
+
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+  if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  insert into public.orders(
+    network_id, store_id, created_by, item_description, quantity, total_minor
+  ) values (
+    v_network_id, p_store_id, v_user_id, trim(p_item_description), p_quantity, p_total_minor
+  ) returning * into v_result;
+
+  insert into public.audit_log(
+    network_id, actor_user_id, action, entity_type, entity_id, details
+  ) values (
+    v_network_id, v_user_id, 'ORDER_SUBMITTED', 'order', v_result.id,
+    jsonb_build_object('quantity', p_quantity, 'total_minor', p_total_minor)
+  );
+
+  return v_result;
+end;
+$$;
+
+-- Remove direct client write paths. All privileged operations go through validated RPCs.
+revoke insert, update, delete on public.store_applications from authenticated;
+revoke insert, update, delete on public.orders from authenticated;
+revoke insert, update, delete on public.stores, public.store_members from authenticated;
+revoke insert, update, delete on public.user_profiles from authenticated;
+
+-- SECURITY DEFINER functions must not remain executable by PUBLIC/anon.
+revoke execute on all functions in schema public from public, anon;
+grant execute on function public.is_network_member(uuid) to authenticated;
+grant execute on function public.is_network_admin(uuid) to authenticated;
+grant execute on function public.is_store_member(uuid) to authenticated;
+grant execute on function public.review_store_order(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_application(uuid,text,text,text) to authenticated;
+grant execute on function public.review_store_application(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_order(uuid,text,integer,bigint) to authenticated;
+
+commit;
+
+-- ===== 003_card_inventory_and_payments.sql =====
+-- LIVE NET: card stock ledger and store payment receipts.
+-- Apply after 001 and 002 in the NEW Supabase project only.
+begin;
+
+create table public.store_card_inventory (
+  network_id uuid not null references public.networks(id) on delete restrict,
+  store_id uuid not null references public.stores(id) on delete restrict,
+  product_id uuid not null references public.card_products(id) on delete restrict,
+  quantity_available integer not null default 0 check (quantity_available >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (store_id, product_id)
+);
+
+create table public.card_inventory_movements (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  store_id uuid not null references public.stores(id) on delete restrict,
+  product_id uuid not null references public.card_products(id) on delete restrict,
+  batch_id uuid references public.card_batches(id) on delete restrict,
+  movement_type text not null check (movement_type in ('DELIVERY','SALE','RETURN','ADJUSTMENT')),
+  quantity_delta integer not null check (quantity_delta <> 0),
+  reference_id uuid,
+  note text not null default '',
+  created_by uuid not null references auth.users(id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+
+create index card_inventory_movements_store_idx
+on public.card_inventory_movements(store_id, created_at desc);
+create index store_card_inventory_network_idx
+on public.store_card_inventory(network_id, store_id);
+
+create table public.payment_receipts (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.networks(id) on delete restrict,
+  store_id uuid not null references public.stores(id) on delete restrict,
+  receipt_number text not null,
+  amount_minor bigint not null check (amount_minor > 0),
+  currency_code text not null,
+  payment_method text not null check (payment_method in ('CASH','BANK_TRANSFER')),
+  transfer_reference text,
+  status text not null default 'PENDING' check (status in ('PENDING','CONFIRMED','REJECTED')),
+  note text not null default '',
+  submitted_by uuid not null references auth.users(id) on delete restrict,
+  reviewed_by uuid references auth.users(id) on delete restrict,
+  reviewed_at timestamptz,
+  financial_entry_id uuid references public.financial_entries(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  unique (network_id, receipt_number)
+);
+
+create index payment_receipts_network_status_idx
+on public.payment_receipts(network_id, status, created_at desc);
+
+alter table public.store_card_inventory enable row level security;
+alter table public.card_inventory_movements enable row level security;
+alter table public.payment_receipts enable row level security;
+
+create policy store_inventory_read_authorized on public.store_card_inventory
+for select to authenticated
+using (public.is_network_admin(network_id) or public.is_store_member(store_id));
+
+create policy inventory_movements_read_authorized on public.card_inventory_movements
+for select to authenticated
+using (public.is_network_admin(network_id) or public.is_store_member(store_id));
+
+create policy payment_receipts_read_authorized on public.payment_receipts
+for select to authenticated
+using (public.is_network_admin(network_id) or public.is_store_member(store_id));
+
+grant select on public.store_card_inventory, public.card_inventory_movements, public.payment_receipts to authenticated;
+
+-- Deliver stock from a network batch to a store. Batch decrement and store credit
+-- are committed atomically, with row locks preventing concurrent over-allocation.
+create or replace function public.deliver_cards_to_store(
+  p_batch_id uuid,
+  p_store_id uuid,
+  p_quantity integer,
+  p_note text default ''
+)
+returns public.card_inventory_movements
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_batch public.card_batches;
+  v_network_id uuid;
+  v_result public.card_inventory_movements;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_QUANTITY'; end if;
+
+  select * into v_batch from public.card_batches where id = p_batch_id for update;
+  if not found then raise exception 'BATCH_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_batch.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if v_batch.quantity_remaining < p_quantity then raise exception 'INSUFFICIENT_BATCH_STOCK'; end if;
+
+  select s.network_id into v_network_id
+  from public.stores s
+  where s.id = p_store_id and s.network_id = v_batch.network_id
+    and s.is_active and s.archived_at is null;
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+
+  update public.card_batches
+  set quantity_remaining = quantity_remaining - p_quantity
+  where id = p_batch_id;
+
+  insert into public.store_card_inventory(network_id,store_id,product_id,quantity_available,updated_at)
+  values (v_network_id,p_store_id,v_batch.product_id,p_quantity,now())
+  on conflict (store_id,product_id)
+  do update set quantity_available = public.store_card_inventory.quantity_available + excluded.quantity_available,
+                updated_at = now();
+
+  insert into public.card_inventory_movements(
+    network_id,store_id,product_id,batch_id,movement_type,quantity_delta,note,created_by
+  ) values (
+    v_network_id,p_store_id,v_batch.product_id,p_batch_id,'DELIVERY',p_quantity,
+    coalesce(p_note,''),(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_network_id,(select auth.uid()),'CARDS_DELIVERED','card_inventory',v_result.id,
+          jsonb_build_object('store_id',p_store_id,'product_id',v_batch.product_id,'quantity',p_quantity));
+  return v_result;
+end;
+$$;
+
+-- Record cards sold by a store. The inventory row is locked to prevent negative stock.
+create or replace function public.record_store_card_sale(
+  p_store_id uuid,
+  p_product_id uuid,
+  p_quantity integer,
+  p_unit_price_minor bigint
+)
+returns public.card_sales
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_balance integer;
+  v_result public.card_sales;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_QUANTITY'; end if;
+  if p_unit_price_minor is null or p_unit_price_minor < 0 then raise exception 'INVALID_PRICE'; end if;
+  if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  select s.network_id into v_network_id
+  from public.stores s
+  where s.id = p_store_id and s.is_active and s.archived_at is null;
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+
+  if not exists (
+    select 1 from public.card_products p
+    where p.id = p_product_id and p.network_id = v_network_id and p.is_active
+  ) then raise exception 'PRODUCT_NOT_AVAILABLE'; end if;
+
+  select i.quantity_available into v_balance
+  from public.store_card_inventory i
+  where i.store_id = p_store_id and i.product_id = p_product_id
+  for update;
+  if not found or v_balance < p_quantity then raise exception 'INSUFFICIENT_STORE_STOCK'; end if;
+
+  update public.store_card_inventory
+  set quantity_available = quantity_available - p_quantity, updated_at = now()
+  where store_id = p_store_id and product_id = p_product_id;
+
+  insert into public.card_sales(
+    network_id,store_id,product_id,quantity,unit_price_minor,created_by
+  ) values (
+    v_network_id,p_store_id,p_product_id,p_quantity,p_unit_price_minor,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.card_inventory_movements(
+    network_id,store_id,product_id,movement_type,quantity_delta,reference_id,note,created_by
+  ) values (
+    v_network_id,p_store_id,p_product_id,'SALE',-p_quantity,v_result.id,
+    'Store card sale',(select auth.uid())
+  );
+
+  return v_result;
+end;
+$$;
+
+-- Submit a payment receipt. Confirmation and accounting entry are separate
+-- so a store cannot self-confirm a payment.
+create or replace function public.submit_payment_receipt(
+  p_store_id uuid,
+  p_receipt_number text,
+  p_amount_minor bigint,
+  p_payment_method text,
+  p_transfer_reference text default null,
+  p_note text default ''
+)
+returns public.payment_receipts
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_currency text;
+  v_result public.payment_receipts;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+  if length(trim(coalesce(p_receipt_number,''))) < 2 then raise exception 'RECEIPT_NUMBER_REQUIRED'; end if;
+  if p_payment_method not in ('CASH','BANK_TRANSFER') then raise exception 'INVALID_PAYMENT_METHOD'; end if;
+  if p_payment_method = 'BANK_TRANSFER' and length(trim(coalesce(p_transfer_reference,''))) = 0 then
+    raise exception 'TRANSFER_REFERENCE_REQUIRED';
+  end if;
+
+  select s.network_id,n.currency_code into v_network_id,v_currency
+  from public.stores s join public.networks n on n.id = s.network_id
+  where s.id = p_store_id and s.is_active and s.archived_at is null and n.is_active;
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+
+  insert into public.payment_receipts(
+    network_id,store_id,receipt_number,amount_minor,currency_code,payment_method,
+    transfer_reference,note,submitted_by
+  ) values (
+    v_network_id,p_store_id,trim(p_receipt_number),p_amount_minor,v_currency,p_payment_method,
+    nullif(trim(coalesce(p_transfer_reference,'')),''),coalesce(p_note,''),(select auth.uid())
+  ) returning * into v_result;
+
+  return v_result;
+end;
+$$;
+
+-- Confirm a receipt once, posting exactly one immutable financial income entry.
+create or replace function public.review_payment_receipt(
+  p_receipt_id uuid,
+  p_confirm boolean,
+  p_financial_account_id uuid,
+  p_review_note text default null
+)
+returns public.payment_receipts
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_receipt public.payment_receipts;
+  v_account public.financial_accounts;
+  v_entry_id uuid;
+begin
+  select * into v_receipt from public.payment_receipts where id = p_receipt_id for update;
+  if not found then raise exception 'RECEIPT_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_receipt.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if v_receipt.status <> 'PENDING' then raise exception 'RECEIPT_ALREADY_REVIEWED'; end if;
+
+  if p_confirm then
+    select * into v_account
+    from public.financial_accounts
+    where id = p_financial_account_id
+      and network_id = v_receipt.network_id
+      and is_active
+      and currency_code = v_receipt.currency_code
+    for update;
+    if not found then raise exception 'FINANCIAL_ACCOUNT_NOT_AVAILABLE'; end if;
+
+    insert into public.financial_entries(
+      network_id,account_id,entry_type,amount_minor,currency_code,description,
+      reference_type,reference_id,created_by
+    ) values (
+      v_receipt.network_id,v_account.id,'INCOME',v_receipt.amount_minor,
+      v_receipt.currency_code,'Store payment receipt ' || v_receipt.receipt_number,
+      'payment_receipt',v_receipt.id,(select auth.uid())
+    ) returning id into v_entry_id;
+  elsif length(trim(coalesce(p_review_note,''))) = 0 then
+    raise exception 'REJECTION_REASON_REQUIRED';
+  end if;
+
+  update public.payment_receipts
+  set status = case when p_confirm then 'CONFIRMED' else 'REJECTED' end,
+      reviewed_by = (select auth.uid()), reviewed_at = now(),
+      financial_entry_id = v_entry_id,
+      note = case when p_confirm then note else concat_ws(' | ',note,trim(p_review_note)) end
+  where id = p_receipt_id returning * into v_receipt;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (
+    v_receipt.network_id,(select auth.uid()),
+    case when p_confirm then 'PAYMENT_CONFIRMED' else 'PAYMENT_REJECTED' end,
+    'payment_receipt',v_receipt.id,
+    jsonb_build_object('amount_minor',v_receipt.amount_minor,'financial_entry_id',v_entry_id)
+  );
+  return v_receipt;
+end;
+$$;
+
+-- Append-only ledgers and RPC-only writes.
+create or replace function public.prevent_ledger_mutation()
+returns trigger language plpgsql set search_path = ''
+as $$ begin raise exception 'LEDGER_ROWS_ARE_IMMUTABLE'; end; $$;
+
+create trigger card_inventory_movements_no_mutation
+before update or delete on public.card_inventory_movements
+for each row execute function public.prevent_ledger_mutation();
+
+create trigger payment_receipts_no_delete
+before delete on public.payment_receipts
+for each row execute function public.prevent_ledger_mutation();
+
+revoke insert, update, delete on public.store_card_inventory,
+  public.card_inventory_movements, public.payment_receipts from authenticated;
+revoke execute on all functions in schema public from public, anon;
+
+grant execute on function public.is_network_member(uuid) to authenticated;
+grant execute on function public.is_network_admin(uuid) to authenticated;
+grant execute on function public.is_store_member(uuid) to authenticated;
+grant execute on function public.review_store_order(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_application(uuid,text,text,text) to authenticated;
+grant execute on function public.review_store_application(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_order(uuid,text,integer,bigint) to authenticated;
+grant execute on function public.deliver_cards_to_store(uuid,uuid,integer,text) to authenticated;
+grant execute on function public.record_store_card_sale(uuid,uuid,integer,bigint) to authenticated;
+grant execute on function public.submit_payment_receipt(uuid,text,bigint,text,text,text) to authenticated;
+grant execute on function public.review_payment_receipt(uuid,boolean,uuid,text) to authenticated;
+
+commit;
+
+-- ===== 004_financial_controls.sql =====
+-- LIVE NET: balanced account transfers, immutable reversals, and balance reporting.
+-- Apply after migrations 001-003 in the NEW Supabase project only.
+begin;
+
+create unique index if not exists one_reversal_per_financial_entry
+on public.financial_entries(related_entry_id)
+where entry_type = 'REVERSAL' and related_entry_id is not null;
+
+create index if not exists financial_entries_network_created_idx
+on public.financial_entries(network_id, created_at desc);
+
+-- Every transfer posts an equal debit and credit in one database transaction.
+create or replace function public.post_financial_transfer(
+  p_source_account_id uuid,
+  p_destination_account_id uuid,
+  p_amount_minor bigint,
+  p_description text default ''
+)
+returns table (out_entry_id uuid, in_entry_id uuid)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_source public.financial_accounts;
+  v_destination public.financial_accounts;
+  v_out_id uuid;
+  v_in_id uuid;
+  v_network_id uuid;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+  if p_source_account_id = p_destination_account_id then raise exception 'SAME_ACCOUNT_TRANSFER'; end if;
+
+  -- Lock both rows in a stable order to reduce deadlock risk for opposite transfers.
+  perform a.id from public.financial_accounts a
+  where a.id in (p_source_account_id,p_destination_account_id)
+  order by a.id for update;
+
+  select * into v_source from public.financial_accounts where id = p_source_account_id;
+  if not found then raise exception 'SOURCE_ACCOUNT_NOT_FOUND'; end if;
+
+  select * into v_destination from public.financial_accounts where id = p_destination_account_id;
+  if not found then raise exception 'DESTINATION_ACCOUNT_NOT_FOUND'; end if;
+
+  v_network_id := v_source.network_id;
+  if not public.is_network_admin(v_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if v_destination.network_id <> v_network_id then raise exception 'CROSS_NETWORK_TRANSFER_NOT_ALLOWED'; end if;
+  if not v_source.is_active or not v_destination.is_active then raise exception 'ACCOUNT_NOT_ACTIVE'; end if;
+  if v_source.currency_code <> v_destination.currency_code then raise exception 'CURRENCY_MISMATCH'; end if;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    reference_type,created_by
+  ) values (
+    v_network_id,v_source.id,'TRANSFER_OUT',p_amount_minor,v_source.currency_code,
+    coalesce(p_description,'Account transfer'),'account_transfer',(select auth.uid())
+  ) returning id into v_out_id;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reference_type,reference_id,created_by
+  ) values (
+    v_network_id,v_destination.id,'TRANSFER_IN',p_amount_minor,v_destination.currency_code,
+    coalesce(p_description,'Account transfer'),v_out_id,'account_transfer',v_out_id,(select auth.uid())
+  ) returning id into v_in_id;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_network_id,(select auth.uid()),'FINANCIAL_TRANSFER_POSTED','financial_transfer',v_out_id,
+          jsonb_build_object('destination_account_id',v_destination.id,'amount_minor',p_amount_minor,'counter_entry_id',v_in_id));
+
+  return query select v_out_id,v_in_id;
+end;
+$$;
+
+-- Correct a posted financial entry by adding exactly one opposite entry.
+-- The original row is never edited or deleted.
+create or replace function public.reverse_financial_entry(
+  p_entry_id uuid,
+  p_reason text
+)
+returns public.financial_entries
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_original public.financial_entries;
+  v_result public.financial_entries;
+  v_reverse_type text;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'REVERSAL_REASON_REQUIRED'; end if;
+
+  select * into v_original
+  from public.financial_entries
+  where id = p_entry_id
+  for update;
+  if not found then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_original.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  if exists (
+    select 1 from public.financial_entries
+    where related_entry_id = p_entry_id and entry_type = 'REVERSAL'
+  ) then raise exception 'ENTRY_ALREADY_REVERSED'; end if;
+
+  v_reverse_type := case v_original.entry_type
+    when 'INCOME' then 'EXPENSE'
+    when 'EXPENSE' then 'INCOME'
+    when 'PERSONAL_CONTRIBUTION' then 'PERSONAL_WITHDRAWAL'
+    when 'PERSONAL_WITHDRAWAL' then 'PERSONAL_CONTRIBUTION'
+    else null
+  end;
+  if v_original.entry_type in ('TRANSFER_IN','TRANSFER_OUT') then
+    raise exception 'TRANSFER_REQUIRES_PAIRED_REVERSAL';
+  end if;
+  if v_reverse_type is null then raise exception 'ENTRY_CANNOT_BE_REVERSED'; end if;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reference_type,reference_id,created_by
+  ) values (
+    v_original.network_id,v_original.account_id,v_reverse_type,
+    v_original.amount_minor,v_original.currency_code,
+    'Reversal: ' || trim(p_reason),v_original.id,'reversal',v_original.id,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_original.network_id,(select auth.uid()),'FINANCIAL_ENTRY_REVERSED',
+          'financial_entry',v_original.id,
+          jsonb_build_object('reversal_entry_id',v_result.id,'reason',trim(p_reason)));
+
+  return v_result;
+end;
+$$;
+
+create or replace view public.financial_account_balances
+with (security_invoker = true)
+as
+select
+  a.network_id,
+  a.id as account_id,
+  a.account_key,
+  a.account_name,
+  a.account_type,
+  a.currency_code,
+  coalesce(sum(
+    case e.entry_type
+      when 'INCOME' then e.amount_minor
+      when 'TRANSFER_IN' then e.amount_minor
+      when 'PERSONAL_CONTRIBUTION' then e.amount_minor
+      when 'EXPENSE' then -e.amount_minor
+      when 'TRANSFER_OUT' then -e.amount_minor
+      when 'PERSONAL_WITHDRAWAL' then -e.amount_minor
+      else 0
+    end
+  ),0)::bigint as balance_minor
+from public.financial_accounts a
+left join public.financial_entries e on e.account_id = a.id
+group by a.network_id,a.id,a.account_key,a.account_name,a.account_type,a.currency_code;
+
+grant select on public.financial_account_balances to authenticated;
+
+revoke execute on all functions in schema public from public, anon;
+grant execute on function public.is_network_member(uuid) to authenticated;
+grant execute on function public.is_network_admin(uuid) to authenticated;
+grant execute on function public.is_store_member(uuid) to authenticated;
+grant execute on function public.review_store_order(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_application(uuid,text,text,text) to authenticated;
+grant execute on function public.review_store_application(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_order(uuid,text,integer,bigint) to authenticated;
+grant execute on function public.deliver_cards_to_store(uuid,uuid,integer,text) to authenticated;
+grant execute on function public.record_store_card_sale(uuid,uuid,integer,bigint) to authenticated;
+grant execute on function public.submit_payment_receipt(uuid,text,bigint,text,text,text) to authenticated;
+grant execute on function public.review_payment_receipt(uuid,boolean,uuid,text) to authenticated;
+grant execute on function public.post_financial_transfer(uuid,uuid,bigint,text) to authenticated;
+grant execute on function public.reverse_financial_entry(uuid,text) to authenticated;
+
+commit;
+
+-- ===== 005_financial_reversal_integrity.sql =====
+-- LIVE NET: correct financial reversal semantics and enforce one reversal per entry.
+-- Apply after migrations 001-004 in the NEW Supabase project only.
+begin;
+
+alter table public.financial_entries
+  add column if not exists reversal_of_type text;
+
+alter table public.financial_entries
+  drop constraint if exists financial_entries_reversal_type_check;
+
+alter table public.financial_entries
+  add constraint financial_entries_reversal_type_check
+  check (
+    (entry_type = 'REVERSAL' and reversal_of_type in
+      ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL'))
+    or
+    (entry_type <> 'REVERSAL' and reversal_of_type is null)
+  );
+
+-- The partial unique index created in migration 004 now becomes effective:
+-- every reversal is explicitly stored as entry_type='REVERSAL'.
+create unique index if not exists one_reversal_per_financial_entry
+on public.financial_entries(related_entry_id)
+where entry_type = 'REVERSAL' and related_entry_id is not null;
+
+create or replace function public.reverse_financial_entry(
+  p_entry_id uuid,
+  p_reason text
+)
+returns public.financial_entries
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_original public.financial_entries;
+  v_result public.financial_entries;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'REVERSAL_REASON_REQUIRED'; end if;
+
+  select * into v_original
+  from public.financial_entries
+  where id = p_entry_id
+  for update;
+  if not found then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_original.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  if v_original.entry_type in ('TRANSFER_IN','TRANSFER_OUT','REVERSAL') then
+    raise exception 'ENTRY_CANNOT_BE_REVERSED_INDIVIDUALLY';
+  end if;
+
+  if exists (
+    select 1 from public.financial_entries
+    where related_entry_id = p_entry_id and entry_type = 'REVERSAL'
+  ) then raise exception 'ENTRY_ALREADY_REVERSED'; end if;
+
+  if v_original.entry_type not in
+    ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL') then
+    raise exception 'ENTRY_CANNOT_BE_REVERSED';
+  end if;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reversal_of_type,reference_type,reference_id,created_by
+  ) values (
+    v_original.network_id,v_original.account_id,'REVERSAL',
+    v_original.amount_minor,v_original.currency_code,
+    'Reversal: ' || trim(p_reason),v_original.id,v_original.entry_type,
+    'reversal',v_original.id,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_original.network_id,(select auth.uid()),'FINANCIAL_ENTRY_REVERSED',
+          'financial_entry',v_original.id,
+          jsonb_build_object('reversal_entry_id',v_result.id,'reason',trim(p_reason)));
+
+  return v_result;
+end;
+$$;
+
+create or replace view public.financial_account_balances
+with (security_invoker = true)
+as
+select
+  a.network_id,
+  a.id as account_id,
+  a.account_key,
+  a.account_name,
+  a.account_type,
+  a.currency_code,
+  coalesce(sum(
+    case
+      when e.entry_type = 'INCOME' then e.amount_minor
+      when e.entry_type = 'TRANSFER_IN' then e.amount_minor
+      when e.entry_type = 'PERSONAL_CONTRIBUTION' then e.amount_minor
+      when e.entry_type = 'EXPENSE' then -e.amount_minor
+      when e.entry_type = 'TRANSFER_OUT' then -e.amount_minor
+      when e.entry_type = 'PERSONAL_WITHDRAWAL' then -e.amount_minor
+      when e.entry_type = 'REVERSAL' and e.reversal_of_type in ('INCOME','PERSONAL_CONTRIBUTION')
+        then -e.amount_minor
+      when e.entry_type = 'REVERSAL' and e.reversal_of_type in ('EXPENSE','PERSONAL_WITHDRAWAL')
+        then e.amount_minor
+      else 0
+    end
+  ),0)::bigint as balance_minor
+from public.financial_accounts a
+left join public.financial_entries e on e.account_id = a.id
+group by a.network_id,a.id,a.account_key,a.account_name,a.account_type,a.currency_code;
+
+grant select on public.financial_account_balances to authenticated;
+revoke execute on all functions in schema public from public, anon;
+grant execute on function public.is_network_member(uuid) to authenticated;
+grant execute on function public.is_network_admin(uuid) to authenticated;
+grant execute on function public.is_store_member(uuid) to authenticated;
+grant execute on function public.review_store_order(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_application(uuid,text,text,text) to authenticated;
+grant execute on function public.review_store_application(uuid,boolean,text) to authenticated;
+grant execute on function public.submit_store_order(uuid,text,integer,bigint) to authenticated;
+grant execute on function public.deliver_cards_to_store(uuid,uuid,integer,text) to authenticated;
+grant execute on function public.record_store_card_sale(uuid,uuid,integer,bigint) to authenticated;
+grant execute on function public.submit_payment_receipt(uuid,text,bigint,text,text,text) to authenticated;
+grant execute on function public.review_payment_receipt(uuid,boolean,uuid,text) to authenticated;
+grant execute on function public.post_financial_transfer(uuid,uuid,bigint,text) to authenticated;
+grant execute on function public.reverse_financial_entry(uuid,text) to authenticated;
+
+commit;
+
+-- ===== 006_network_integrity_constraints.sql =====
+-- LIVE NET: enforce tenant/network consistency at the database constraint layer.
+-- Apply after migrations 001-005 in the NEW Supabase project only.
+begin;
+
+-- Candidate keys required by composite foreign keys. These ensure that a row's
+-- network_id cannot disagree with the network of its referenced parent row.
+alter table public.stores
+  add constraint stores_network_id_id_uq unique (network_id,id);
+alter table public.card_products
+  add constraint card_products_network_id_id_uq unique (network_id,id);
+alter table public.card_batches
+  add constraint card_batches_network_id_id_uq unique (network_id,id);
+alter table public.financial_accounts
+  add constraint financial_accounts_network_id_id_uq unique (network_id,id),
+  add constraint financial_accounts_network_id_id_currency_uq unique (network_id,id,currency_code);
+
+-- Orders must belong to the same network as their store.
+alter table public.orders
+  add constraint orders_store_same_network_fk
+  foreign key (network_id,store_id)
+  references public.stores(network_id,id);
+
+-- Products and batches cannot be mixed across networks.
+alter table public.card_batches
+  add constraint card_batches_product_same_network_fk
+  foreign key (network_id,product_id)
+  references public.card_products(network_id,id);
+
+alter table public.card_sales
+  add constraint card_sales_store_same_network_fk
+  foreign key (network_id,store_id)
+  references public.stores(network_id,id),
+  add constraint card_sales_product_same_network_fk
+  foreign key (network_id,product_id)
+  references public.card_products(network_id,id);
+
+create unique index if not exists financial_entries_network_id_uq
+on public.financial_entries(network_id,id);
+
+-- Financial entries must reference an account in the same network and currency.
+alter table public.financial_entries
+  add constraint financial_entries_account_same_network_currency_fk
+  foreign key (network_id,account_id,currency_code)
+  references public.financial_accounts(network_id,id,currency_code);
+
+-- Store inventory, movement history and receipts are tenant-scoped at storage level.
+alter table public.store_card_inventory
+  add constraint store_inventory_store_same_network_fk
+  foreign key (network_id,store_id)
+  references public.stores(network_id,id),
+  add constraint store_inventory_product_same_network_fk
+  foreign key (network_id,product_id)
+  references public.card_products(network_id,id);
+
+alter table public.card_inventory_movements
+  add constraint inventory_movements_store_same_network_fk
+  foreign key (network_id,store_id)
+  references public.stores(network_id,id),
+  add constraint inventory_movements_product_same_network_fk
+  foreign key (network_id,product_id)
+  references public.card_products(network_id,id),
+  add constraint inventory_movements_batch_same_network_fk
+  foreign key (network_id,batch_id)
+  references public.card_batches(network_id,id);
+
+alter table public.payment_receipts
+  add constraint payment_receipts_store_same_network_fk
+  foreign key (network_id,store_id)
+  references public.stores(network_id,id);
+
+-- A payment's financial entry must belong to the same network. Currency is
+-- already validated in review_payment_receipt and enforced on financial_entries.
+-- Keep the existing single-column FK too, so receipt linkage remains explicit.
+alter table public.payment_receipts
+  add constraint payment_receipts_financial_entry_same_network_fk
+  foreign key (network_id,financial_entry_id)
+  references public.financial_entries(network_id,id);
+
+-- A batch label is unique within a network, avoiding ambiguous stock batches.
+create unique index if not exists card_batches_network_label_uq
+on public.card_batches(network_id,lower(trim(batch_label)));
+
+commit;
+
+-- ===== 007_opening_balances_and_transfer_reversal.sql =====
+-- LIVE NET: opening balances and atomic paired transfer reversals.
+-- Apply after migrations 001-006 in the NEW Supabase project only.
+begin;
+
+-- Opening balance is a first-class immutable ledger entry.
+alter table public.financial_entries
+  drop constraint if exists financial_entries_entry_type_check;
+
+alter table public.financial_entries
+  add constraint financial_entries_entry_type_check
+  check (entry_type in (
+    'INCOME','EXPENSE','TRANSFER_IN','TRANSFER_OUT',
+    'PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL','REVERSAL',
+    'OPENING_BALANCE'
+  ));
+
+alter table public.financial_entries
+  drop constraint if exists financial_entries_reversal_type_check;
+
+alter table public.financial_entries
+  add constraint financial_entries_reversal_type_check
+  check (
+    (entry_type = 'REVERSAL' and reversal_of_type in
+      ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL',
+       'TRANSFER_IN','TRANSFER_OUT','OPENING_BALANCE'))
+    or
+    (entry_type <> 'REVERSAL' and reversal_of_type is null)
+  );
+
+create unique index if not exists one_opening_balance_per_account
+on public.financial_entries(account_id)
+where entry_type = 'OPENING_BALANCE';
+
+-- Record an opening balance once per account. Corrections must be explicit
+-- reversal entries followed by a separately authorized correction workflow.
+create or replace function public.record_account_opening_balance(
+  p_account_id uuid,
+  p_amount_minor bigint,
+  p_description text default 'Opening balance'
+)
+returns public.financial_entries
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_account public.financial_accounts;
+  v_result public.financial_entries;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_amount_minor is null or p_amount_minor <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+
+  select * into v_account
+  from public.financial_accounts
+  where id = p_account_id
+  for update;
+  if not found then raise exception 'ACCOUNT_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_account.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if not v_account.is_active then raise exception 'ACCOUNT_NOT_ACTIVE'; end if;
+
+  if exists (
+    select 1 from public.financial_entries
+    where account_id = p_account_id and entry_type = 'OPENING_BALANCE'
+  ) then raise exception 'OPENING_BALANCE_ALREADY_RECORDED'; end if;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,
+    description,reference_type,reference_id,created_by
+  ) values (
+    v_account.network_id,v_account.id,'OPENING_BALANCE',p_amount_minor,
+    v_account.currency_code,coalesce(nullif(trim(p_description),''),'Opening balance'),
+    'opening_balance',v_account.id,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_account.network_id,(select auth.uid()),'ACCOUNT_OPENING_BALANCE_RECORDED',
+          'financial_account',v_account.id,
+          jsonb_build_object('entry_id',v_result.id,'amount_minor',p_amount_minor));
+
+  return v_result;
+end;
+$$;
+
+-- Reverse both legs of a transfer in one transaction. The supplied ID may be
+-- either the debit (TRANSFER_OUT) or credit (TRANSFER_IN) entry.
+create or replace function public.reverse_financial_transfer(
+  p_transfer_entry_id uuid,
+  p_reason text
+)
+returns table (source_reversal_id uuid, destination_reversal_id uuid)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_selected public.financial_entries;
+  v_out public.financial_entries;
+  v_in public.financial_entries;
+  v_out_reversal uuid;
+  v_in_reversal uuid;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'REVERSAL_REASON_REQUIRED'; end if;
+
+  select * into v_selected
+  from public.financial_entries
+  where id = p_transfer_entry_id
+  for update;
+  if not found then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if v_selected.entry_type not in ('TRANSFER_IN','TRANSFER_OUT') then
+    raise exception 'NOT_A_TRANSFER_ENTRY';
+  end if;
+  if not public.is_network_admin(v_selected.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  if v_selected.entry_type = 'TRANSFER_OUT' then
+    select * into v_out from public.financial_entries where id = v_selected.id;
+    select * into v_in from public.financial_entries
+      where entry_type = 'TRANSFER_IN' and related_entry_id = v_out.id;
+  else
+    select * into v_in from public.financial_entries where id = v_selected.id;
+    select * into v_out from public.financial_entries where id = v_in.related_entry_id;
+  end if;
+
+  if v_out.id is null or v_in.id is null then raise exception 'TRANSFER_PAIR_NOT_FOUND'; end if;
+  if v_out.network_id <> v_in.network_id or v_out.amount_minor <> v_in.amount_minor
+     or v_out.currency_code <> v_in.currency_code then
+    raise exception 'TRANSFER_PAIR_INTEGRITY_ERROR';
+  end if;
+
+  -- Lock both legs in deterministic ID order before checking or inserting reversals.
+  perform e.id from public.financial_entries e
+  where e.id in (v_out.id,v_in.id)
+  order by e.id for update;
+
+  if exists (
+    select 1 from public.financial_entries
+    where entry_type = 'REVERSAL' and related_entry_id in (v_out.id,v_in.id)
+  ) then raise exception 'TRANSFER_ALREADY_REVERSED'; end if;
+
+  -- Reverse the original debit with a credit to its account.
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reversal_of_type,reference_type,reference_id,created_by
+  ) values (
+    v_out.network_id,v_out.account_id,'REVERSAL',v_out.amount_minor,v_out.currency_code,
+    'Transfer reversal: ' || trim(p_reason),v_out.id,'TRANSFER_OUT',
+    'transfer_reversal',v_in.id,(select auth.uid())
+  ) returning id into v_out_reversal;
+
+  -- Reverse the original credit with a debit to its account.
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reversal_of_type,reference_type,reference_id,created_by
+  ) values (
+    v_in.network_id,v_in.account_id,'REVERSAL',v_in.amount_minor,v_in.currency_code,
+    'Transfer reversal: ' || trim(p_reason),v_in.id,'TRANSFER_IN',
+    'transfer_reversal',v_out.id,(select auth.uid())
+  ) returning id into v_in_reversal;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_out.network_id,(select auth.uid()),'FINANCIAL_TRANSFER_REVERSED',
+          'financial_transfer',v_out.id,
+          jsonb_build_object('reason',trim(p_reason),
+            'source_reversal_id',v_out_reversal,'destination_reversal_id',v_in_reversal));
+
+  return query select v_out_reversal,v_in_reversal;
+end;
+$$;
+
+create or replace view public.financial_account_balances
+with (security_invoker = true)
+as
+select
+  a.network_id,
+  a.id as account_id,
+  a.account_key,
+  a.account_name,
+  a.account_type,
+  a.currency_code,
+  coalesce(sum(
+    case
+      when e.entry_type in ('INCOME','TRANSFER_IN','PERSONAL_CONTRIBUTION','OPENING_BALANCE')
+        then e.amount_minor
+      when e.entry_type in ('EXPENSE','TRANSFER_OUT','PERSONAL_WITHDRAWAL')
+        then -e.amount_minor
+      when e.entry_type = 'REVERSAL'
+        and e.reversal_of_type in ('INCOME','TRANSFER_IN','PERSONAL_CONTRIBUTION','OPENING_BALANCE')
+        then -e.amount_minor
+      when e.entry_type = 'REVERSAL'
+        and e.reversal_of_type in ('EXPENSE','TRANSFER_OUT','PERSONAL_WITHDRAWAL')
+        then e.amount_minor
+      else 0
+    end
+  ),0)::bigint as balance_minor
+from public.financial_accounts a
+left join public.financial_entries e on e.account_id = a.id
+group by a.network_id,a.id,a.account_key,a.account_name,a.account_type,a.currency_code;
+
+grant select on public.financial_account_balances to authenticated;
+revoke execute on function public.record_account_opening_balance(uuid,bigint,text) from public, anon;
+revoke execute on function public.reverse_financial_transfer(uuid,text) from public, anon;
+grant execute on function public.record_account_opening_balance(uuid,bigint,text) to authenticated;
+grant execute on function public.reverse_financial_transfer(uuid,text) to authenticated;
+
+commit;
+
+-- ===== 008_financial_reversal_concurrency_fix.sql =====
+-- LIVE NET: concurrency-safe financial reversal refinements.
+-- Apply after migrations 001-007 in the NEW Supabase project only.
+begin;
+
+-- Allow an opening balance to be corrected only by an explicit immutable reversal.
+create or replace function public.reverse_financial_entry(
+  p_entry_id uuid,
+  p_reason text
+)
+returns public.financial_entries
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_original public.financial_entries;
+  v_result public.financial_entries;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'REVERSAL_REASON_REQUIRED'; end if;
+
+  select * into v_original
+  from public.financial_entries
+  where id = p_entry_id;
+  if not found then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if not public.is_network_admin(v_original.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if v_original.entry_type in ('TRANSFER_IN','TRANSFER_OUT','REVERSAL') then
+    raise exception 'ENTRY_CANNOT_BE_REVERSED_INDIVIDUALLY';
+  end if;
+  if v_original.entry_type not in
+    ('INCOME','EXPENSE','PERSONAL_CONTRIBUTION','PERSONAL_WITHDRAWAL','OPENING_BALANCE') then
+    raise exception 'ENTRY_CANNOT_BE_REVERSED';
+  end if;
+
+  -- Serialize attempts for this original ledger row.
+  perform 1 from public.financial_entries where id = p_entry_id for update;
+
+  if exists (
+    select 1 from public.financial_entries
+    where related_entry_id = p_entry_id and entry_type = 'REVERSAL'
+  ) then raise exception 'ENTRY_ALREADY_REVERSED'; end if;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reversal_of_type,reference_type,reference_id,created_by
+  ) values (
+    v_original.network_id,v_original.account_id,'REVERSAL',
+    v_original.amount_minor,v_original.currency_code,
+    'Reversal: ' || trim(p_reason),v_original.id,v_original.entry_type,
+    'reversal',v_original.id,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_original.network_id,(select auth.uid()),'FINANCIAL_ENTRY_REVERSED',
+          'financial_entry',v_original.id,
+          jsonb_build_object('reversal_entry_id',v_result.id,'reason',trim(p_reason)));
+
+  return v_result;
+end;
+$$;
+
+-- Resolve the transfer pair without taking an initial one-sided lock, then
+-- acquire both row locks in stable UUID order to avoid opposite-order deadlocks.
+create or replace function public.reverse_financial_transfer(
+  p_transfer_entry_id uuid,
+  p_reason text
+)
+returns table (source_reversal_id uuid, destination_reversal_id uuid)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_selected public.financial_entries;
+  v_out public.financial_entries;
+  v_in public.financial_entries;
+  v_out_reversal uuid;
+  v_in_reversal uuid;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 then raise exception 'REVERSAL_REASON_REQUIRED'; end if;
+
+  select * into v_selected from public.financial_entries where id = p_transfer_entry_id;
+  if not found then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if v_selected.entry_type not in ('TRANSFER_IN','TRANSFER_OUT') then
+    raise exception 'NOT_A_TRANSFER_ENTRY';
+  end if;
+  if not public.is_network_admin(v_selected.network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  if v_selected.entry_type = 'TRANSFER_OUT' then
+    select * into v_out from public.financial_entries where id = v_selected.id;
+    select * into v_in from public.financial_entries
+      where entry_type = 'TRANSFER_IN' and related_entry_id = v_out.id;
+  else
+    select * into v_in from public.financial_entries where id = v_selected.id;
+    select * into v_out from public.financial_entries where id = v_in.related_entry_id;
+  end if;
+
+  if v_out.id is null or v_in.id is null then raise exception 'TRANSFER_PAIR_NOT_FOUND'; end if;
+  if v_out.network_id <> v_in.network_id or v_out.amount_minor <> v_in.amount_minor
+     or v_out.currency_code <> v_in.currency_code then
+    raise exception 'TRANSFER_PAIR_INTEGRITY_ERROR';
+  end if;
+
+  perform e.id from public.financial_entries e
+  where e.id in (v_out.id,v_in.id)
+  order by e.id for update;
+
+  -- Re-read after locking to ensure the selected pair is still intact.
+  select * into v_out from public.financial_entries where id = v_out.id;
+  select * into v_in from public.financial_entries where id = v_in.id;
+
+  if exists (
+    select 1 from public.financial_entries
+    where entry_type = 'REVERSAL' and related_entry_id in (v_out.id,v_in.id)
+  ) then raise exception 'TRANSFER_ALREADY_REVERSED'; end if;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reversal_of_type,reference_type,reference_id,created_by
+  ) values (
+    v_out.network_id,v_out.account_id,'REVERSAL',v_out.amount_minor,v_out.currency_code,
+    'Transfer reversal: ' || trim(p_reason),v_out.id,'TRANSFER_OUT',
+    'transfer_reversal',v_in.id,(select auth.uid())
+  ) returning id into v_out_reversal;
+
+  insert into public.financial_entries(
+    network_id,account_id,entry_type,amount_minor,currency_code,description,
+    related_entry_id,reversal_of_type,reference_type,reference_id,created_by
+  ) values (
+    v_in.network_id,v_in.account_id,'REVERSAL',v_in.amount_minor,v_in.currency_code,
+    'Transfer reversal: ' || trim(p_reason),v_in.id,'TRANSFER_IN',
+    'transfer_reversal',v_out.id,(select auth.uid())
+  ) returning id into v_in_reversal;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (v_out.network_id,(select auth.uid()),'FINANCIAL_TRANSFER_REVERSED',
+          'financial_transfer',v_out.id,
+          jsonb_build_object('reason',trim(p_reason),
+            'source_reversal_id',v_out_reversal,'destination_reversal_id',v_in_reversal));
+
+  return query select v_out_reversal,v_in_reversal;
+end;
+$$;
+
+revoke execute on function public.reverse_financial_entry(uuid,text) from public, anon;
+revoke execute on function public.reverse_financial_transfer(uuid,text) from public, anon;
+grant execute on function public.reverse_financial_entry(uuid,text) to authenticated;
+grant execute on function public.reverse_financial_transfer(uuid,text) to authenticated;
+
+commit;
