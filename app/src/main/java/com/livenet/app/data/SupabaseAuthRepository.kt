@@ -267,7 +267,7 @@ class SupabaseAuthRepository(context: Context) {
         session: LiveNetSession
     ): List<LiveNetNetwork> = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/list_active_networks")
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/live_net_list_joinable_networks")
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
             .addHeader("Authorization", "Bearer " + session.accessToken)
             .addHeader("Content-Type", "application/json")
@@ -290,7 +290,7 @@ class SupabaseAuthRepository(context: Context) {
         session: LiveNetSession
     ): LiveNetStoreApplication? = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/store_applications?applicant_user_id=eq.${session.userId}&select=status,store_name,review_note,created_at&order=created_at.desc&limit=1",
+            "rest/v1/store_access_requests?applicant_user_id=eq.${session.userId}&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.desc&limit=1",
             session.accessToken
         )
         if (rows.length() == 0) null else rows.getJSONObject(0).let {
@@ -307,7 +307,7 @@ class SupabaseAuthRepository(context: Context) {
         networkId: String
     ): List<LiveNetStoreApplication> = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/store_applications?network_id=eq.$networkId&status=eq.PENDING&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.asc",
+            "rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.asc",
             session.accessToken
         )
         buildList {
@@ -327,8 +327,8 @@ class SupabaseAuthRepository(context: Context) {
         applicationId: String,
         approved: Boolean,
         reviewNote: String
-    ) = callRpc("review_store_application", session, JSONObject()
-        .put("p_application_id", applicationId)
+    ) = callRpc("live_net_review_store_access_request", session, JSONObject()
+        .put("p_request_id", applicationId)
         .put("p_approve", approved)
         .put("p_review_note", if (approved) JSONObject.NULL else reviewNote.trim()))
 
@@ -338,7 +338,7 @@ class SupabaseAuthRepository(context: Context) {
         storeName: String,
         contactName: String,
         phone: String
-    ) = callRpc("submit_store_application", session, JSONObject()
+    ) = callRpc("live_net_submit_store_access_request", session, JSONObject()
         .put("p_network_id", networkId)
         .put("p_store_name", storeName.trim())
         .put("p_contact_name", contactName.trim())
@@ -396,51 +396,49 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_description", description.trim()))
 
     suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/user_profiles?role=eq.pending&is_active=eq.true&select=user_id,full_name,phone,role,is_active,created_at&order=created_at.asc", session.accessToken)
-        val applicationRows = get("rest/v1/store_applications?network_id=eq.$networkId&status=eq.PENDING&select=applicant_user_id", session.accessToken)
+        val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
+        val applicationRows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id", session.accessToken)
         val storeApplicants = buildSet {
             for (i in 0 until applicationRows.length()) add(applicationRows.getJSONObject(i).optString("applicant_user_id"))
         }
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                val userId = row.getString("user_id")
-                if (userId !in storeApplicants) {
-                    add(LiveNetNetworkUser(userId, row.optString("full_name"),
-                        row.optString("phone"), row.optString("role"), row.optBoolean("is_active"), row.optString("created_at")))
-                }
+                val userId = row.getString("applicant_user_id")
+                val profile = row.optJSONObject("profiles")
+                add(LiveNetNetworkUser(userId, profile?.optString("display_name").orEmpty(),
+                    profile?.optString("phone").orEmpty(), "pending", false, profile?.optString("created_at").orEmpty()))
             }
         }
     }
 
     suspend fun fetchNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/network_members?network_id=eq.$networkId&select=user_id,member_role,user_profiles(full_name,phone,is_active,created_at)&order=created_at.asc", session.accessToken)
+        val rows = get("rest/v1/network_memberships?network_id=eq.$networkId&status=eq.active&select=user_id,role,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                val profile = row.optJSONObject("user_profiles")
-                add(LiveNetNetworkUser(row.getString("user_id"), profile?.optString("full_name").orEmpty(),
-                    profile?.optString("phone").orEmpty(), row.optString("member_role"),
-                    profile?.optBoolean("is_active") ?: false, profile?.optString("created_at").orEmpty()))
+                val profile = row.optJSONObject("profiles")
+                add(LiveNetNetworkUser(row.getString("user_id"), profile?.optString("display_name").orEmpty(),
+                    profile?.optString("phone").orEmpty(), row.optString("role"), true, profile?.optString("created_at").orEmpty()))
             }
         }
     }
 
     suspend fun approveNetworkUser(session: LiveNetSession, networkId: String, userId: String, role: String) =
-        callRpc("approve_network_user", session, JSONObject()
-            .put("p_network_id", networkId).put("p_user_id", userId).put("p_member_role", role))
+        callRpc("live_net_add_network_member", session, JSONObject()
+            .put("p_network_id", networkId).put("p_user_id", userId).put("p_role", role))
 
     suspend fun updateNetworkUserRole(session: LiveNetSession, networkId: String, userId: String, role: String) =
-        callRpc("update_network_user_role", session, JSONObject()
-            .put("p_network_id", networkId).put("p_user_id", userId).put("p_member_role", role))
+        callRpc("live_net_add_network_member", session, JSONObject()
+            .put("p_network_id", networkId).put("p_user_id", userId).put("p_role", role))
 
     suspend fun deactivateNetworkUser(session: LiveNetSession, networkId: String, userId: String, reason: String) =
-        callRpc("deactivate_network_user", session, JSONObject()
-            .put("p_network_id", networkId).put("p_user_id", userId).put("p_reason", reason.trim()))
+        callRpc("live_net_set_network_member_status", session, JSONObject()
+            .put("p_network_id", networkId).put("p_user_id", userId).put("p_status", "suspended"))
 
     suspend fun fetchNetworkMembers(session: LiveNetSession, networkId: String): List<LiveNetNetworkMember> = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/network_members?network_id=eq.$networkId&select=user_id,member_role,user_profiles(full_name)&order=created_at.asc",
+            "rest/v1/network_memberships?network_id=eq.$networkId&status=eq.active&select=user_id,role,profiles(display_name)&order=created_at.asc",
             session.accessToken
         )
         buildList {
@@ -448,8 +446,8 @@ class SupabaseAuthRepository(context: Context) {
                 val row = rows.getJSONObject(i)
                 add(LiveNetNetworkMember(
                     row.getString("user_id"),
-                    row.optJSONObject("user_profiles")?.optString("full_name").orEmpty().ifBlank { "مستخدم" },
-                    row.optString("member_role")
+                    row.optJSONObject("profiles")?.optString("display_name").orEmpty().ifBlank { "مستخدم" },
+                    row.optString("role")
                 ))
             }
         }
@@ -462,10 +460,9 @@ class SupabaseAuthRepository(context: Context) {
         accountName: String,
         accountType: String,
         ownerUserId: String? = null
-    ) = callRpc("create_financial_account", session, JSONObject()
+    ) = callRpc("live_net_create_financial_account", session, JSONObject()
         .put("p_network_id", networkId)
-        .put("p_account_key", accountKey.trim())
-        .put("p_account_name", accountName.trim())
+        .put("p_name", accountName.trim())
         .put("p_account_type", accountType)
         .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
 
