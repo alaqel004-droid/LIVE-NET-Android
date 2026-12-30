@@ -108,7 +108,14 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
   select id into v_receipt_id from public.payment_receipts
     where network_id = p_network_id and idempotency_key = p_idempotency_key;
-  if v_receipt_id is not null then return v_receipt_id; end if;
+  if v_receipt_id is not null then
+    if not exists (select 1 from public.payment_receipts where id = v_receipt_id
+      and sale_id = p_sale_id and account_id = p_receiving_account_id and amount = p_amount
+      and payment_method = p_payment_method and reference is not distinct from p_reference) then
+      raise exception 'Payment idempotency key was reused with different details';
+    end if;
+    return v_receipt_id;
+  end if;
   select total_amount into v_sale_total from public.card_sales
     where id = p_sale_id and network_id = p_network_id and status = 'completed' for update;
   if not found then raise exception 'Completed sale not found'; end if;
