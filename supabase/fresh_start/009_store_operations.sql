@@ -189,11 +189,15 @@ begin
   if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
   if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
   if p_approve then
-    insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
+    if p_role='operator' then
+      insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
+    end if;
     insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,p_role,'active')
       on conflict(network_id,user_id) do update set role=excluded.role,status='active';
-    insert into public.store_memberships(store_id,user_id,role,status) values(v_store_id,v_req.applicant_user_id,case when p_role='viewer' then 'viewer' else 'manager' end,'active')
-      on conflict(store_id,user_id) do update set role=excluded.role,status='active';
+    if v_store_id is not null then
+      insert into public.store_memberships(store_id,user_id,role,status) values(v_store_id,v_req.applicant_user_id,'manager','active')
+        on conflict(store_id,user_id) do update set role='manager',status='active';
+    end if;
   end if;
   update public.store_access_requests set status=case when p_approve then 'approved' else 'rejected' end,
     review_note=nullif(trim(p_review_note),''),reviewed_by=auth.uid(),reviewed_at=now(),updated_at=now() where id=p_request_id;
