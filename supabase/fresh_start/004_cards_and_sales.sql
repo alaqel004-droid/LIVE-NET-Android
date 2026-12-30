@@ -110,6 +110,13 @@ begin
   if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   if p_payment_method not in ('cash','bank_transfer','electronic','other') then raise exception 'Invalid payment method'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_network_id::text || ':' || p_idempotency_key,0));
+  select total_amount, store_id into v_sale_total, v_store_id from public.card_sales
+    where id = p_sale_id and network_id = p_network_id and status = 'completed' for update;
+  if not found then raise exception 'Completed sale not found'; end if;
+  if v_role = 'operator' and not exists (select 1 from public.store_memberships
+    where store_id = v_store_id and user_id = auth.uid() and status = 'active' and role in ('manager','operator')) then
+    raise exception 'Operator is not assigned to this sale store';
+  end if;
   select id into v_receipt_id from public.payment_receipts
     where network_id = p_network_id and idempotency_key = p_idempotency_key;
   if v_receipt_id is not null then
@@ -119,13 +126,6 @@ begin
       raise exception 'Payment idempotency key was reused with different details';
     end if;
     return v_receipt_id;
-  end if;
-  select total_amount, store_id into v_sale_total, v_store_id from public.card_sales
-    where id = p_sale_id and network_id = p_network_id and status = 'completed' for update;
-  if not found then raise exception 'Completed sale not found'; end if;
-  if v_role = 'operator' and not exists (select 1 from public.store_memberships
-    where store_id = v_store_id and user_id = auth.uid() and status = 'active' and role in ('manager','operator')) then
-    raise exception 'Operator is not assigned to this sale store';
   end if;
   if not exists (select 1 from public.financial_accounts where id = p_receiving_account_id
       and network_id = p_network_id and is_active and account_type in ('network','operational')) then
