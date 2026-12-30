@@ -25,7 +25,7 @@ create table if not exists public.store_payment_submissions (
 create index if not exists store_payment_submissions_network_idx on public.store_payment_submissions(network_id,status,created_at desc);
 create index if not exists store_payment_submissions_store_idx on public.store_payment_submissions(store_id,created_at desc);
 alter table public.store_payment_submissions enable row level security;
-create policy store_payment_submissions_read_member on public.store_payment_submissions for select to authenticated using(public.live_net_is_member(network_id));
+create policy store_payment_submissions_read_member on public.store_payment_submissions for select to authenticated using(public.live_net_can_access_operations(network_id));
 grant select on public.store_payment_submissions to authenticated;
 
 create or replace function public.live_net_submit_store_payment(
