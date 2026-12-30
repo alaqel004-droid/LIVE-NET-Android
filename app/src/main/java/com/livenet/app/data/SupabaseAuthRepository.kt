@@ -844,6 +844,13 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun resendSignupConfirmation(email: String) = withContext(Dispatchers.IO) {
+        require(email.isNotBlank() && email.contains("@")) { "أدخل عنوان البريد الإلكتروني الصحيح أولاً" }
+        post("auth/v1/resend", JSONObject()
+            .put("type", "signup")
+            .put("email", email.trim()))
+    }
+
     suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
         require(email.isNotBlank() && password.isNotBlank()) { "أدخل البريد الإلكتروني وكلمة المرور" }
         val body = JSONObject().put("email", email.trim()).put("password", password)
