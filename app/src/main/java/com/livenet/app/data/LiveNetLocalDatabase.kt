@@ -225,7 +225,7 @@ class LiveNetLocalDatabase(context: Context) :
         val filter = if (status == null) "WHERE o.network_id=?" else "WHERE o.network_id=? AND o.status=?"
         val sql = """SELECT o.id, o.store_id, s.name, o.item_description, o.quantity,
             o.total_minor, o.status, o.created_at, COALESCE(o.rejection_reason, '')
-            FROM orders o INNER JOIN stores s ON s.id=o.store_id $filter
+            FROM orders o INNER JOIN stores s ON s.id=o.store_id AND s.network_id=o.network_id $filter
             ORDER BY o.created_at DESC"""
         readableDatabase.rawQuery(sql, if (status == null) arrayOf(networkId) else arrayOf(networkId, status)).use { c ->
             while (c.moveToNext()) rows += OrderSummary(
