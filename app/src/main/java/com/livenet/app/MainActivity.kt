@@ -114,6 +114,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                     CircularProgressIndicator(color = Cyan)
                 }
                 session == null -> AuthScreen(
+                    onResendConfirmation = { email -> auth.resendSignupConfirmation(email) },
                     onSignIn = { email, password ->
                         val newSession = auth.signIn(email, password)
                         session = newSession
@@ -457,6 +458,7 @@ private fun FirstNetworkSetupScreen(
 
 @Composable
 private fun AuthScreen(
+    onResendConfirmation: suspend (String) -> Unit,
     onSignIn: suspend (String, String) -> Unit,
     onSignUp: suspend (String, String, String) -> Boolean
 ) {
@@ -537,6 +539,22 @@ private fun AuthScreen(
         }
         TextButton(onClick = { registering = !registering; error = null; success = null }) {
             Text(if (registering) "لديك حساب؟ تسجيل الدخول" else "مستخدم جديد؟ إنشاء حساب", color = Cyan)
+        }
+        if (!registering) {
+            TextButton(
+                enabled = !busy && email.contains("@"),
+                onClick = {
+                    busy = true
+                    error = null
+                    success = null
+                    scope.launch {
+                        runCatching { onResendConfirmation(email) }
+                            .onSuccess { success = "إذا كان الحساب بانتظار التأكيد، فستُرسل رسالة جديدة. افحص الوارد والرسائل غير المرغوب فيها." }
+                            .onFailure { error = it.message ?: "تعذرت إعادة إرسال رسالة التأكيد" }
+                        busy = false
+                    }
+                }
+            ) { Text("لم تصلك رسالة التأكيد؟ إعادة الإرسال", color = Cyan, fontSize = 12.sp) }
         }
         Text("تُحفظ جلسة الدخول مشفّرة على الجهاز.", color = TextSoft, fontSize = 10.sp)
     }
