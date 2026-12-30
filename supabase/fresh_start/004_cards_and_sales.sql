@@ -197,10 +197,11 @@ begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   select m.role into v_role from public.network_memberships m where m.network_id = p_network_id
     and m.user_id = auth.uid() and m.status = 'active';
-  if v_role is null and not exists (select 1 from public.store_memberships sm
+  if v_role is null then raise exception 'Active network membership required'; end if;
+  if v_role not in ('owner','admin','operator') then raise exception 'Role cannot sell cards'; end if;
+  if v_role = 'operator' and not exists (select 1 from public.store_memberships sm
       where sm.store_id = p_store_id and sm.user_id = auth.uid() and sm.status = 'active'
-      and sm.role in ('manager','operator')) then raise exception 'Not authorized for this store'; end if;
-  if v_role is not null and v_role not in ('owner','admin','operator') then raise exception 'Role cannot sell cards'; end if;
+      and sm.role in ('manager','operator')) then raise exception 'Operator is not assigned to this store'; end if;
   if not exists (select 1 from public.stores where id = p_store_id and network_id = p_network_id and status = 'active') then
     raise exception 'Store not found or inactive'; end if;
   if not exists (select 1 from public.card_products where id = p_product_id and network_id = p_network_id and is_active) then
