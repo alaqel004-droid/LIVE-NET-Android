@@ -102,7 +102,7 @@ group by a.network_id,a.id,a.account_type,a.name,a.owner_user_id;
 create or replace function public.live_net_post_account_entry(
   p_account_id uuid,p_entry_type text,p_amount numeric,p_description text,p_idempotency_key text
 ) returns uuid language plpgsql security definer set search_path = '' as $ln_account_entry$
-declare v_network_id uuid;v_account_type text;v_cash_id uuid;v_lines jsonb;v_tx_type text;
+declare v_network_id uuid;v_account_type text;v_cash_id uuid;v_income_id uuid;v_expense_id uuid;v_lines jsonb;v_tx_type text;
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   select network_id,account_type into v_network_id,v_account_type from public.financial_accounts where id=p_account_id and is_active;
@@ -113,10 +113,18 @@ begin
   select id into v_cash_id from public.financial_accounts where network_id=v_network_id and account_type='network' and is_active order by created_at limit 1;
   if v_cash_id is null then raise exception 'Network cash account is missing'; end if;
   if p_account_id=v_cash_id then raise exception 'Choose an account other than the network cash account'; end if;
-  if p_entry_type='INCOME' and v_account_type='income' then
-    v_tx_type:='income';v_lines:=jsonb_build_array(jsonb_build_object('account_id',v_cash_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_account_id,'debit',0,'credit',p_amount));
-  elsif p_entry_type='EXPENSE' and v_account_type='expense' then
-    v_tx_type:='expense';v_lines:=jsonb_build_array(jsonb_build_object('account_id',p_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',v_cash_id,'debit',0,'credit',p_amount));
+  if p_entry_type='INCOME' then
+    if v_account_type='income' then v_income_id:=p_account_id; else
+      select id into v_income_id from public.financial_accounts where network_id=v_network_id and account_type='income' and is_active order by created_at limit 1;
+    end if;
+    if v_income_id is null then raise exception 'Income account is missing'; end if;
+    v_tx_type:='income';v_lines:=jsonb_build_array(jsonb_build_object('account_id',case when v_account_type='income' then v_cash_id else p_account_id end,'debit',p_amount,'credit',0),jsonb_build_object('account_id',v_income_id,'debit',0,'credit',p_amount));
+  elsif p_entry_type='EXPENSE' then
+    if v_account_type='expense' then v_expense_id:=p_account_id; else
+      select id into v_expense_id from public.financial_accounts where network_id=v_network_id and account_type='expense' and is_active order by created_at limit 1;
+    end if;
+    if v_expense_id is null then raise exception 'Expense account is missing'; end if;
+    v_tx_type:='expense';v_lines:=jsonb_build_array(jsonb_build_object('account_id',v_expense_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',case when v_account_type='expense' then v_cash_id else p_account_id end,'debit',0,'credit',p_amount));
   elsif p_entry_type='PERSONAL_CONTRIBUTION' and v_account_type='personal' then
     v_tx_type:='contribution';v_lines:=jsonb_build_array(jsonb_build_object('account_id',v_cash_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_account_id,'debit',0,'credit',p_amount));
   elsif p_entry_type='PERSONAL_WITHDRAWAL' and v_account_type='personal' then
