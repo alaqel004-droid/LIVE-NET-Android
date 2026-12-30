@@ -67,6 +67,13 @@ returns boolean language sql stable security definer set search_path = '' as $$
       and m.status = 'active' and m.role in ('owner','admin'));
 $$;
 
+create or replace function public.live_net_can_access_operations(p_network_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $
+  select exists (select 1 from public.network_memberships m
+    where m.network_id=p_network_id and m.user_id=auth.uid()
+      and m.status='active' and m.role in ('owner','admin','operator'));
+$;
+
 create or replace function public.live_net_create_network(p_name text, p_currency_code text default 'SAR')
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_network_id uuid;
@@ -161,15 +168,17 @@ create policy settings_read_member on public.network_settings for select to auth
 create policy settings_admin_update on public.network_settings for update to authenticated using (public.live_net_is_admin(network_id)) with check (public.live_net_is_admin(network_id));
 create policy stores_read_member on public.stores for select to authenticated using (public.live_net_is_member(network_id));
 create policy store_memberships_read_network on public.store_memberships for select to authenticated using (exists (select 1 from public.stores s where s.id = store_id and public.live_net_is_member(s.network_id)));
-create policy financial_accounts_read_member on public.financial_accounts for select to authenticated using (public.live_net_is_member(network_id));
+create policy financial_accounts_read_member on public.financial_accounts for select to authenticated using (public.live_net_can_access_operations(network_id));
 create policy audit_read_admin on public.audit_events for select to authenticated using (network_id is not null and public.live_net_is_admin(network_id));
 
 revoke all on function public.live_net_handle_new_auth_user() from public, anon, authenticated;
 revoke all on function public.live_net_is_member(uuid) from public, anon;
 revoke all on function public.live_net_is_admin(uuid) from public, anon;
+revoke all on function public.live_net_can_access_operations(uuid) from public, anon;
 revoke all on function public.live_net_create_network(text,text) from public, anon;
 grant execute on function public.live_net_is_member(uuid) to authenticated;
 grant execute on function public.live_net_is_admin(uuid) to authenticated;
+grant execute on function public.live_net_can_access_operations(uuid) to authenticated;
 grant execute on function public.live_net_create_network(text,text) to authenticated;
 grant select, update on public.profiles to authenticated;
 grant select on public.networks, public.network_memberships, public.network_settings, public.stores, public.store_memberships, public.financial_accounts, public.audit_events to authenticated;
