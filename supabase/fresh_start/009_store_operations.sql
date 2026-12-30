@@ -143,7 +143,6 @@ begin
   if not public.live_net_is_admin(v_req.network_id) then raise exception 'Network administrator permission required'; end if;
   if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
   if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
-  if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
   if p_approve then
     insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
     insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,'operator','active')
@@ -188,6 +187,7 @@ begin
   if not found then raise exception 'Store access request not found'; end if;
   if not public.live_net_is_admin(v_req.network_id) then raise exception 'Network administrator permission required'; end if;
   if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
+  if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
   if p_approve then
     insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
     insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,p_role,'active')
