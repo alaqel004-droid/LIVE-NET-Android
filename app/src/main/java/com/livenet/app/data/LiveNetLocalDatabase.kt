@@ -12,7 +12,7 @@ import java.util.UUID
  * are recorded as reversal entries. Pending cloud writes remain in sync_outbox.
  */
 class LiveNetLocalDatabase(context: Context) :
-    SQLiteOpenHelper(context, "livenet_local.db", null, 2) {
+    SQLiteOpenHelper(context, "livenet_local.db", null, 3) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -40,19 +40,24 @@ class LiveNetLocalDatabase(context: Context) :
             related_entry_id TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
             FOREIGN KEY(related_entry_id) REFERENCES financial_entries(id))""")
         db.execSQL("""CREATE TABLE sync_outbox (
-            id TEXT PRIMARY KEY NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+            id TEXT PRIMARY KEY NOT NULL, network_id TEXT, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
             operation TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL,
             attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
             UNIQUE(entity_type, entity_id, operation))""")
         db.execSQL("CREATE INDEX idx_orders_status_created ON orders(status, created_at)")
         db.execSQL("CREATE INDEX idx_financial_account_created ON financial_entries(account_key, created_at)")
         db.execSQL("CREATE INDEX idx_outbox_created ON sync_outbox(created_at)")
+        db.execSQL("CREATE INDEX idx_outbox_network_created ON sync_outbox(network_id, created_at)")
         createFinancialImmutabilityTriggers(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive migrations only. Never drop user data.
         if (oldVersion < 2) createFinancialImmutabilityTriggers(db)
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE sync_outbox ADD COLUMN network_id TEXT")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_network_created ON sync_outbox(network_id, created_at)")
+        }
     }
 
     private fun createFinancialImmutabilityTriggers(db: SQLiteDatabase) {
@@ -72,7 +77,8 @@ class LiveNetLocalDatabase(context: Context) :
         """)
     }
 
-    fun createStore(name: String, contactName: String = "", phone: String = "", now: Long): String {
+    fun createStore(networkId: String, name: String, contactName: String = "", phone: String = "", now: Long): String {
+        require(networkId.isNotBlank()) { "معرف الشبكة مطلوب" }
         require(name.isNotBlank()) { "اسم البقالة مطلوب" }
         val id = UUID.randomUUID().toString()
         val payload = JSONObject().put("id", id).put("name", name.trim())
@@ -82,7 +88,7 @@ class LiveNetLocalDatabase(context: Context) :
                 put("id", id); put("name", name.trim()); put("contact_name", contactName.trim())
                 put("phone", phone.trim()); put("created_at", now)
             })
-            enqueue(db, "store", id, "UPSERT", payload, now)
+            enqueue(db, networkId, "store", id, "UPSERT", payload, now)
         }
         return id
     }
@@ -131,7 +137,8 @@ class LiveNetLocalDatabase(context: Context) :
     }
 
     /** Archive rather than delete, preserving history and queuing a cloud change. */
-    fun archiveStore(storeId: String, now: Long): Boolean {
+    fun archiveStore(networkId: String, storeId: String, now: Long): Boolean {
+        require(networkId.isNotBlank()) { "معرف الشبكة مطلوب" }
         var changed = 0
         inTransaction { db ->
             changed = db.update(
@@ -140,7 +147,7 @@ class LiveNetLocalDatabase(context: Context) :
             )
             if (changed == 1) {
                 val payload = JSONObject().put("id", storeId).put("archived_at", now).toString()
-                enqueue(db, "store", storeId, "UPSERT", payload, now)
+                enqueue(db, networkId, "store", storeId, "UPSERT", payload, now)
             }
         }
         return changed == 1
@@ -159,7 +166,8 @@ class LiveNetLocalDatabase(context: Context) :
         }, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
-    fun createOrder(storeId: String, description: String, quantity: Int, totalMinor: Long, now: Long): String {
+    fun createOrder(networkId: String, storeId: String, description: String, quantity: Int, totalMinor: Long, now: Long): String {
+        require(networkId.isNotBlank()) { "معرف الشبكة مطلوب" }
         require(description.isNotBlank() && quantity > 0 && totalMinor >= 0)
         val id = UUID.randomUUID().toString()
         val payload = JSONObject().put("id", id).put("store_id", storeId)
@@ -171,7 +179,7 @@ class LiveNetLocalDatabase(context: Context) :
                 put("quantity", quantity); put("total_minor", totalMinor)
                 put("status", "PENDING"); put("created_at", now)
             })
-            enqueue(db, "order", id, "UPSERT", payload, now)
+            enqueue(db, networkId, "order", id, "UPSERT", payload, now)
         }
         return id
     }
@@ -199,7 +207,8 @@ class LiveNetLocalDatabase(context: Context) :
         return rows
     }
     /** Approval or rejection is an explicit administrator action. */
-    fun reviewOrder(orderId: String, approved: Boolean, reviewerId: String, reason: String = "", now: Long): Boolean {
+    fun reviewOrder(networkId: String, orderId: String, approved: Boolean, reviewerId: String, reason: String = "", now: Long): Boolean {
+        require(networkId.isNotBlank()) { "معرف الشبكة مطلوب" }
         require(reviewerId.isNotBlank())
         if (!approved) require(reason.isNotBlank()) { "سبب الرفض مطلوب" }
         val status = if (approved) "APPROVED" else "REJECTED"
@@ -213,7 +222,7 @@ class LiveNetLocalDatabase(context: Context) :
                 val payload = JSONObject().put("id", orderId).put("status", status)
                     .put("reviewed_by", reviewerId).put("reviewed_at", now)
                     .put("rejection_reason", if (approved) "" else reason.trim()).toString()
-                enqueue(db, "order", orderId, "REVIEW", payload, now)
+                enqueue(db, networkId, "order", orderId, "REVIEW", payload, now)
             }
         }
         return changed == 1
@@ -221,10 +230,10 @@ class LiveNetLocalDatabase(context: Context) :
 
     /** Amounts are stored in minor units; currency is never assumed by the app. */
     fun addFinancialEntry(
-        accountKey: String, type: String, amountMinor: Long, currencyCode: String,
+        networkId: String, accountKey: String, type: String, amountMinor: Long, currencyCode: String,
         description: String, createdBy: String, now: Long, relatedEntryId: String? = null
     ): String {
-        require(accountKey.isNotBlank() && createdBy.isNotBlank() && amountMinor > 0)
+        require(networkId.isNotBlank() && accountKey.isNotBlank() && createdBy.isNotBlank() && amountMinor > 0)
         require(currencyCode.length in 3..8)
         require(type in setOf("INCOME", "EXPENSE", "TRANSFER", "PERSONAL_CONTRIBUTION", "PERSONAL_WITHDRAWAL", "REVERSAL"))
         if (type == "REVERSAL") require(!relatedEntryId.isNullOrBlank())
@@ -241,7 +250,7 @@ class LiveNetLocalDatabase(context: Context) :
                 put("description", description); put("related_entry_id", relatedEntryId)
                 put("created_by", createdBy); put("created_at", now)
             })
-            enqueue(db, "financial_entry", id, "INSERT", payload, now)
+            enqueue(db, networkId, "financial_entry", id, "INSERT", payload, now)
         }
         return id
     }
@@ -256,12 +265,13 @@ class LiveNetLocalDatabase(context: Context) :
         val operation: String, val payload: String, val attempts: Int
     )
 
-    fun readPendingChanges(limit: Int = 50): List<PendingChange> {
+    fun readPendingChanges(networkId: String, limit: Int = 50): List<PendingChange> {
+        require(networkId.isNotBlank())
         require(limit in 1..500)
         val changes = mutableListOf<PendingChange>()
         readableDatabase.rawQuery(
-            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox ORDER BY created_at, id LIMIT ?",
-            arrayOf(limit.toString())
+            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox WHERE network_id=? ORDER BY created_at, id LIMIT ?",
+            arrayOf(networkId, limit.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 changes += PendingChange(
@@ -285,9 +295,10 @@ class LiveNetLocalDatabase(context: Context) :
         )
     }
 
-    private fun enqueue(db: SQLiteDatabase, entity: String, entityId: String, operation: String, payload: String, now: Long) {
+    private fun enqueue(db: SQLiteDatabase, networkId: String, entity: String, entityId: String, operation: String, payload: String, now: Long) {
+        require(networkId.isNotBlank())
         db.insertWithOnConflict("sync_outbox", null, ContentValues().apply {
-            put("id", UUID.randomUUID().toString()); put("entity_type", entity)
+            put("id", UUID.randomUUID().toString()); put("network_id", networkId); put("entity_type", entity)
             put("entity_id", entityId); put("operation", operation)
             put("payload", payload); put("created_at", now)
         }, SQLiteDatabase.CONFLICT_REPLACE)
