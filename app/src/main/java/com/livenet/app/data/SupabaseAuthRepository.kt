@@ -449,7 +449,7 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun approveNetworkUser(session: LiveNetSession, networkId: String, userId: String, role: String) =
-        callRpc("live_net_add_network_member", session, JSONObject()
+        callRpc("live_net_approve_network_access_request", session, JSONObject()
             .put("p_network_id", networkId).put("p_user_id", userId).put("p_role", role))
 
     suspend fun updateNetworkUserRole(session: LiveNetSession, networkId: String, userId: String, role: String) =
