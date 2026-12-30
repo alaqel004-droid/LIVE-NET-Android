@@ -96,12 +96,16 @@ create or replace function public.live_net_record_card_payment(
 declare
   v_receipt_id uuid;
   v_sale_total numeric(18,2);
+  v_store_id uuid;
+  v_role text;
   v_paid numeric(18,2);
   v_transaction_id uuid;
 begin
   if auth.uid() is null or not public.live_net_is_member(p_network_id) then
     raise exception 'Active network membership required';
   end if;
+  select role into v_role from public.network_memberships where network_id = p_network_id and user_id = auth.uid() and status = 'active';
+  if v_role is null or v_role not in ('owner','admin','operator') then raise exception 'Role cannot record card payments'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be positive'; end if;
   if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   if p_payment_method not in ('cash','bank_transfer','electronic','other') then raise exception 'Invalid payment method'; end if;
@@ -116,9 +120,13 @@ begin
     end if;
     return v_receipt_id;
   end if;
-  select total_amount into v_sale_total from public.card_sales
+  select total_amount, store_id into v_sale_total, v_store_id from public.card_sales
     where id = p_sale_id and network_id = p_network_id and status = 'completed' for update;
   if not found then raise exception 'Completed sale not found'; end if;
+  if v_role = 'operator' and not exists (select 1 from public.store_memberships
+    where store_id = v_store_id and user_id = auth.uid() and status = 'active' and role in ('manager','operator')) then
+    raise exception 'Operator is not assigned to this sale store';
+  end if;
   if not exists (select 1 from public.financial_accounts where id = p_receiving_account_id
       and network_id = p_network_id and is_active and account_type in ('network','operational')) then
     raise exception 'Invalid receiving account';
