@@ -14,10 +14,12 @@ create table if not exists public.store_payment_submissions (
   idempotency_key text not null,
   created_by uuid not null references public.profiles(id),
   reviewed_by uuid references public.profiles(id), reviewed_at timestamptz, review_note text,
-  financial_account_id uuid references public.financial_accounts(id),
-  financial_transaction_id uuid references public.financial_transactions(id),
+  financial_account_id uuid,
+  financial_transaction_id uuid,
   created_at timestamptz not null default now(),
   foreign key(store_id,network_id) references public.stores(id,network_id),
+  foreign key(financial_account_id,network_id) references public.financial_accounts(id,network_id),
+  foreign key(financial_transaction_id,network_id) references public.financial_transactions(id,network_id),
   unique(network_id,idempotency_key)
 );
 create index if not exists store_payment_submissions_network_idx on public.store_payment_submissions(network_id,status,created_at desc);
