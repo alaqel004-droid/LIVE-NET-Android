@@ -158,7 +158,7 @@ class LiveNetLocalDatabase(context: Context) :
         inTransaction { db ->
             changed = db.update(
                 "stores", ContentValues().apply { put("archived_at", now) },
-                "id=? AND archived_at IS NULL", arrayOf(storeId)
+                "id=? AND network_id=? AND archived_at IS NULL", arrayOf(storeId, networkId)
             )
             if (changed == 1) {
                 val payload = JSONObject().put("id", storeId).put("archived_at", now).toString()
@@ -192,6 +192,11 @@ class LiveNetLocalDatabase(context: Context) :
             .put("description", description.trim()).put("quantity", quantity)
             .put("total_minor", totalMinor).put("status", "PENDING").put("created_at", now).toString()
         inTransaction { db ->
+            val storeBelongsToNetwork = db.rawQuery(
+                "SELECT 1 FROM stores WHERE id=? AND network_id=? LIMIT 1",
+                arrayOf(storeId, networkId)
+            ).use { it.moveToFirst() }
+            require(storeBelongsToNetwork) { "البقالة لا تتبع الشبكة الحالية" }
             db.insertOrThrow("orders", null, ContentValues().apply {
                 put("id", id); put("network_id", networkId); put("store_id", storeId); put("item_description", description.trim())
                 put("quantity", quantity); put("total_minor", totalMinor)
