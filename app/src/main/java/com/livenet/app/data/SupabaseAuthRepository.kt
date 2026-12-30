@@ -487,7 +487,7 @@ class SupabaseAuthRepository(context: Context) {
     ) = callRpc("live_net_create_financial_account", session, JSONObject()
         .put("p_network_id", networkId)
         .put("p_name", accountName.trim())
-        .put("p_account_type", accountType)
+        .put("p_account_type", when(accountType) { "cashbox","bank" -> "operational"; "network_fund" -> "maintenance"; else -> accountType })
         .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
 
     suspend fun fetchNetworkCardProducts(session: LiveNetSession, networkId: String): List<LiveNetCardProduct> = withContext(Dispatchers.IO) {
