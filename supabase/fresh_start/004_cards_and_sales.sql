@@ -257,11 +257,11 @@ alter table public.card_batches enable row level security;
 alter table public.card_inventory_movements enable row level security;
 alter table public.card_sales enable row level security;
 alter table public.payment_receipts enable row level security;
-create policy card_products_read_member on public.card_products for select to authenticated using (public.live_net_is_member(network_id));
-create policy card_batches_read_member on public.card_batches for select to authenticated using (public.live_net_is_member(network_id));
-create policy card_movements_read_member on public.card_inventory_movements for select to authenticated using (public.live_net_is_member(network_id));
-create policy card_sales_read_member on public.card_sales for select to authenticated using (public.live_net_is_member(network_id));
-create policy payment_receipts_read_member on public.payment_receipts for select to authenticated using (public.live_net_is_member(network_id));
+create policy card_products_read_member on public.card_products for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy card_batches_read_member on public.card_batches for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy card_movements_read_member on public.card_inventory_movements for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy card_sales_read_member on public.card_sales for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy payment_receipts_read_member on public.payment_receipts for select to authenticated using (public.live_net_can_access_operations(network_id));
 
 revoke all on function public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text) from public, anon;
 grant execute on function public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text) to authenticated;
