@@ -551,53 +551,45 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchStorePaymentReceipts(session: LiveNetSession, storeId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/payment_receipts?store_id=eq.$storeId&select=id,receipt_number,amount_minor,currency_code,payment_method,status,note,transfer_reference,created_at&order=created_at.desc", session.accessToken)
-        buildList {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                add(LiveNetPaymentReceipt(row.getString("id"), row.optString("receipt_number"), row.optLong("amount_minor"),
-                    row.optString("currency_code"), row.optString("payment_method"), row.optString("status"),
-                    row.optString("note"), row.optString("created_at"), row.optString("store_id"),
-                    row.optJSONObject("stores")?.optString("name").orEmpty(), row.optString("transfer_reference")))
-            }
-        }
+        val rows=get("rest/v1/store_payment_submissions?store_id=eq.$storeId&select=id,receipt_number,amount,payment_method,status,note,transfer_reference,created_at,store_id,stores(name)&order=created_at.desc",session.accessToken)
+        val storeRows=get("rest/v1/stores?id=eq.$storeId&select=network_id",session.accessToken)
+        val networkId=if(storeRows.length()>0) storeRows.getJSONObject(0).optString("network_id") else ""
+        val networks=if(networkId.isNotBlank()) get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken) else org.json.JSONArray()
+        val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
+        buildList { for(i in 0 until rows.length()){val row=rows.getJSONObject(i)
+            add(LiveNetPaymentReceipt(row.getString("id"),row.optString("receipt_number"),kotlin.math.round(row.optDouble("amount")*100).toLong(),
+                currency,row.optString("payment_method"),row.optString("status").uppercase(),row.optString("note"),row.optString("created_at"),
+                row.optString("store_id"),row.optJSONObject("stores")?.optString("name").orEmpty(),row.optString("transfer_reference")))
+        }}
     }
 
     suspend fun fetchNetworkPaymentReceipts(session: LiveNetSession, networkId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/payment_receipts?network_id=eq.$networkId&select=id,store_id,receipt_number,amount_minor,currency_code,payment_method,status,note,transfer_reference,created_at,stores(name)&order=created_at.desc", session.accessToken)
-        buildList {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                add(LiveNetPaymentReceipt(row.getString("id"), row.optString("receipt_number"), row.optLong("amount_minor"),
-                    row.optString("currency_code"), row.optString("payment_method"), row.optString("status"),
-                    row.optString("note"), row.optString("created_at"), row.optString("store_id"),
-                    row.optJSONObject("stores")?.optString("name").orEmpty(), row.optString("transfer_reference")))
-            }
-        }
+        val rows=get("rest/v1/store_payment_submissions?network_id=eq.$networkId&select=id,store_id,receipt_number,amount,payment_method,status,note,transfer_reference,created_at,stores(name)&order=created_at.desc",session.accessToken)
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
+        buildList { for(i in 0 until rows.length()){val row=rows.getJSONObject(i)
+            add(LiveNetPaymentReceipt(row.getString("id"),row.optString("receipt_number"),kotlin.math.round(row.optDouble("amount")*100).toLong(),
+                currency,row.optString("payment_method"),row.optString("status").uppercase(),row.optString("note"),row.optString("created_at"),
+                row.optString("store_id"),row.optJSONObject("stores")?.optString("name").orEmpty(),row.optString("transfer_reference")))
+        }}
     }
 
     suspend fun reviewPaymentReceipt(session: LiveNetSession, receiptId: String, confirm: Boolean, financialAccountId: String?, reviewNote: String) =
-        callRpc("review_payment_receipt", session, JSONObject()
-            .put("p_receipt_id", receiptId)
-            .put("p_confirm", confirm)
-            .put("p_financial_account_id", financialAccountId ?: JSONObject.NULL)
-            .put("p_review_note", if (reviewNote.isBlank()) JSONObject.NULL else reviewNote.trim()))
+        callRpc("live_net_review_store_payment",session,JSONObject()
+            .put("p_receipt_id",receiptId).put("p_confirm",confirm)
+            .put("p_financial_account_id",financialAccountId?.let{org.json.JSONObject.wrap(it)}?:JSONObject.NULL)
+            .put("p_review_note",if(reviewNote.isBlank()) JSONObject.NULL else reviewNote.trim()))
 
     suspend fun submitPaymentReceipt(
-        session: LiveNetSession,
-        storeId: String,
-        receiptNumber: String,
-        amountMinor: Long,
-        paymentMethod: String,
-        transferReference: String,
-        note: String
-    ) = callRpc("submit_payment_receipt_idempotent", session, JSONObject()
-        .put("p_store_id", storeId)
-        .put("p_receipt_number", receiptNumber.trim())
-        .put("p_amount_minor", amountMinor)
-        .put("p_payment_method", paymentMethod)
-        .put("p_transfer_reference", if (transferReference.isBlank()) JSONObject.NULL else transferReference.trim())
-        .put("p_note", note.trim()))
+        session: LiveNetSession, storeId: String, receiptNumber: String, amountMinor: Long,
+        paymentMethod: String, transferReference: String, note: String
+    ) = callRpc("live_net_submit_store_payment",session,JSONObject()
+        .put("p_store_id",storeId).put("p_receipt_number",receiptNumber.trim())
+        .put("p_amount",java.math.BigDecimal.valueOf(amountMinor,2))
+        .put("p_payment_method",paymentMethod)
+        .put("p_transfer_reference",if(transferReference.isBlank()) JSONObject.NULL else transferReference.trim())
+        .put("p_note",note.trim())
+        .put("p_idempotency_key",java.util.UUID.nameUUIDFromBytes("$storeId:$receiptNumber:$amountMinor:$paymentMethod:$transferReference".toByteArray()).toString()))
 
     suspend fun createCardProduct(session: LiveNetSession, networkId: String, name: String, denominationMinor: Long) =
         callRpc("live_net_create_card_product", session, JSONObject()
