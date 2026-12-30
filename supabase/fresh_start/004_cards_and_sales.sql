@@ -132,7 +132,7 @@ begin
   if p_amount > v_sale_total - v_paid then raise exception 'Payment exceeds outstanding sale balance'; end if;
   v_transaction_id := public.live_net_post_financial_transaction(
     p_network_id, 'income', 'تحصيل قيمة مبيعات بطاقات',
-    'card-payment:' || p_idempotency_key,
+    'card-payment:' || md5(p_idempotency_key),
     jsonb_build_array(
       jsonb_build_object('account_id',p_receiving_account_id,'debit',p_amount,'credit',0),
       jsonb_build_object('account_id',p_income_account_id,'debit',0,'credit',p_amount)
