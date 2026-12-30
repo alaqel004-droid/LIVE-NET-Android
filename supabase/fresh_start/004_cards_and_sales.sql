@@ -138,20 +138,21 @@ begin
     values (p_network_id, p_store_id, p_product_id, p_quantity, p_unit_price, p_customer_reference, p_idempotency_key, auth.uid())
     returning id into v_sale_id;
   for v_batch in
-    select b.id, greatest(coalesce(sum(case when m.movement_type in ('receipt','adjustment_in','return') then m.quantity
-      else -m.quantity end),0),0)::integer as available
-    from public.card_batches b left join public.card_inventory_movements m on m.batch_id = b.id
+    select b.id from public.card_batches b
     where b.network_id = p_network_id and b.product_id = p_product_id
-    group by b.id, b.received_at having coalesce(sum(case when m.movement_type in ('receipt','adjustment_in','return')
-      then m.quantity else -m.quantity end),0) > 0
     order by b.received_at, b.id for update of b
   loop
     exit when v_remaining = 0;
-    v_take := least(v_remaining, v_batch.available);
-    insert into public.card_inventory_movements(network_id, batch_id, movement_type, quantity, reference_type, reference_id, idempotency_key, created_by)
-      values (p_network_id, v_batch.id, 'sale', v_take, 'card_sale', v_sale_id,
-        p_idempotency_key || ':' || v_batch.id::text, auth.uid());
-    v_remaining := v_remaining - v_take;
+    select coalesce(sum(case when movement_type in ('receipt','adjustment_in','return') then quantity
+      else -quantity end),0)::integer into v_take
+      from public.card_inventory_movements where batch_id = v_batch.id;
+    v_take := least(v_remaining, greatest(v_take,0));
+    if v_take > 0 then
+      insert into public.card_inventory_movements(network_id, batch_id, movement_type, quantity, reference_type, reference_id, idempotency_key, created_by)
+        values (p_network_id, v_batch.id, 'sale', v_take, 'card_sale', v_sale_id,
+          p_idempotency_key || ':' || v_batch.id::text, auth.uid());
+      v_remaining := v_remaining - v_take;
+    end if;
   end loop;
   if v_remaining > 0 then raise exception 'Insufficient card inventory'; end if;
   return v_sale_id;
