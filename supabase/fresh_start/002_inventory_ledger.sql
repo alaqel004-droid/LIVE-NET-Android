@@ -74,13 +74,12 @@ begin
   end if;
   select m.role into v_role from public.network_memberships m
     where m.network_id = v_network_id and m.user_id = auth.uid() and m.status = 'active';
-  if v_role is null and not exists (
+  if v_role is null then raise exception 'Active network membership required'; end if;
+  if v_role not in ('owner','admin','operator') then raise exception 'Role cannot post stock movements'; end if;
+  if v_role = 'operator' and not exists (
     select 1 from public.store_memberships sm where sm.store_id = p_store_id
       and sm.user_id = auth.uid() and sm.status = 'active' and sm.role in ('manager','operator')
-  ) then raise exception 'Not authorized for this store'; end if;
-  if v_role is not null and v_role not in ('owner','admin','operator') then
-    raise exception 'Role cannot post stock movements';
-  end if;
+  ) then raise exception 'Operator is not assigned to this store'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_store_id::text || ':' || p_item_id::text, 0));
   select id into v_movement_id from public.stock_movements
     where network_id = v_network_id and idempotency_key = p_idempotency_key;
