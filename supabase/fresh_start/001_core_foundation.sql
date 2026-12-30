@@ -156,4 +156,24 @@ grant select, update on public.profiles to authenticated;
 grant select on public.networks, public.network_memberships, public.network_settings, public.stores, public.store_memberships, public.financial_accounts, public.audit_events to authenticated;
 grant update on public.network_settings to authenticated;
 
+-- Complete network bootstrap: settings and the two system accounts are created atomically.
+create or replace function public.live_net_create_network(p_name text, p_currency_code text default 'SAR')
+returns uuid language plpgsql security definer set search_path = '' as $
+declare v_network_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_name is null or length(trim(p_name)) not between 2 and 120 then raise exception 'Invalid network name'; end if;
+  if p_currency_code is null or p_currency_code !~ '^[A-Z]{3}
+ then raise exception 'Invalid currency code'; end if;
+  insert into public.networks(name, currency_code, created_by)
+    values (trim(p_name), p_currency_code) returning id into v_network_id;
+  insert into public.network_memberships(network_id, user_id, role, status)
+    values (v_network_id, auth.uid(), 'owner', 'active');
+  insert into public.network_settings(network_id) values (v_network_id);
+  insert into public.financial_accounts(network_id, account_type, name)
+    values (v_network_id, 'network', 'الحساب العام'),
+           (v_network_id, 'maintenance', 'حساب صيانة وتطوير الشبكة');
+  return v_network_id;
+end; $;
+
 commit;
