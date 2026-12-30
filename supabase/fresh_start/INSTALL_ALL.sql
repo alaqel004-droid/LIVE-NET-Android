@@ -1372,6 +1372,7 @@ begin
   if not found then raise exception 'Store access request not found'; end if;
   if not public.live_net_is_admin(v_req.network_id) then raise exception 'Network administrator permission required'; end if;
   if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
+  if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
   if p_approve then
     insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
     insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,'operator','active')
@@ -1416,6 +1417,7 @@ begin
   if not found then raise exception 'Store access request not found'; end if;
   if not public.live_net_is_admin(v_req.network_id) then raise exception 'Network administrator permission required'; end if;
   if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
+  if exists(select 1 from public.network_memberships where network_id=v_req.network_id and user_id=v_req.applicant_user_id and role in ('owner','admin')) then raise exception 'Owner or administrator membership cannot be replaced by an access request'; end if;
   if p_approve then
     insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
     insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,p_role,'active')
@@ -1574,7 +1576,7 @@ begin
   if p_amount is null or p_amount<=0 then raise exception 'Amount must be positive'; end if;
   select id into v_cash_id from public.financial_accounts where network_id=v_network_id and account_type='network' and is_active order by created_at limit 1;
   if v_cash_id is null then raise exception 'Network cash account is missing'; end if;
-  if p_account_id=v_cash_id then raise exception 'Choose an account other than the network cash account'; end if;
+  if p_account_id=v_cash_id and p_entry_type not in ('INCOME','EXPENSE') then raise exception 'Choose a non-cash account for this entry type'; end if;
   if p_entry_type='INCOME' then
     if v_account_type='income' then v_income_id:=p_account_id; else
       select id into v_income_id from public.financial_accounts where network_id=v_network_id and account_type='income' and is_active order by created_at limit 1;
@@ -1602,17 +1604,24 @@ end; $ln_account_entry$;
 create or replace function public.live_net_post_account_transfer(
   p_source_account_id uuid,p_destination_account_id uuid,p_amount numeric,p_description text,p_idempotency_key text
 ) returns uuid language plpgsql security definer set search_path = '' as $ln_account_transfer$
-declare v_network_id uuid;v_source_network uuid;v_destination_network uuid;
+declare v_network_id uuid;v_source_network uuid;v_destination_network uuid;v_source_type text;v_destination_type text;
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
-  select network_id into v_source_network from public.financial_accounts where id=p_source_account_id and is_active;
-  select network_id into v_destination_network from public.financial_accounts where id=p_destination_account_id and is_active;
+  select network_id,account_type into v_source_network,v_source_type from public.financial_accounts where id=p_source_account_id and is_active;
+  select network_id,account_type into v_destination_network,v_destination_type from public.financial_accounts where id=p_destination_account_id and is_active;
   if v_source_network is null or v_destination_network is null or v_source_network<>v_destination_network then raise exception 'Both active accounts must belong to the same network'; end if;
   v_network_id:=v_source_network;
   if not public.live_net_is_member(v_network_id) then raise exception 'Active network membership required'; end if;
   if p_source_account_id=p_destination_account_id or p_amount is null or p_amount<=0 then raise exception 'Invalid transfer details'; end if;
   return public.live_net_post_financial_transaction(v_network_id,'transfer',p_description,p_idempotency_key,
-    jsonb_build_array(jsonb_build_object('account_id',p_destination_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_source_account_id,'debit',0,'credit',p_amount)),null,now());
+    jsonb_build_array(
+      jsonb_build_object('account_id',p_destination_account_id,
+        'debit',case when v_destination_type in ('income','personal') then 0 else p_amount end,
+        'credit',case when v_destination_type in ('income','personal') then p_amount else 0 end),
+      jsonb_build_object('account_id',p_source_account_id,
+        'debit',case when v_source_type in ('income','personal') then p_amount else 0 end,
+        'credit',case when v_source_type in ('income','personal') then 0 else p_amount end)
+    ),null,now());
 end; $ln_account_transfer$;
 
 create or replace function public.live_net_reverse_financial_transaction(p_transaction_id uuid,p_reason text)
