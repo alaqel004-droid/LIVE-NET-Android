@@ -467,54 +467,61 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
 
     suspend fun fetchNetworkCardProducts(session: LiveNetSession, networkId: String): List<LiveNetCardProduct> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination_minor,currency_code,is_active&order=created_at.asc", session.accessToken)
+        val rows = get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active&order=created_at.asc", session.accessToken)
+        val networks = get("rest/v1/networks?id=eq.$networkId&select=currency_code", session.accessToken)
+        val currency = if (networks.length() > 0) networks.getJSONObject(0).optString("currency_code").ifBlank { "SAR" } else "SAR"
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                add(LiveNetCardProduct(row.getString("id"), row.optString("name"), row.optLong("denomination_minor"),
-                    row.optString("currency_code"), row.optBoolean("is_active")))
+                add(LiveNetCardProduct(row.getString("id"), row.optString("name"),
+                    kotlin.math.round(row.optDouble("denomination") * 100.0).toLong(), currency, row.optBoolean("is_active")))
             }
         }
     }
 
     suspend fun fetchNetworkCardBatches(session: LiveNetSession, networkId: String): List<LiveNetCardBatch> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/card_batches?network_id=eq.$networkId&select=id,product_id,batch_label,quantity_received,quantity_remaining,unit_cost_minor&order=received_at.desc", session.accessToken)
+        val rows = get("rest/v1/card_batches?network_id=eq.$networkId&select=id,product_id,batch_code,received_quantity,unit_cost,received_at&order=received_at.desc", session.accessToken)
+        val balances = get("rest/v1/card_batch_balances?network_id=eq.$networkId&select=batch_id,quantity_on_hand", session.accessToken)
+        val byBatch = buildMap { for (i in 0 until balances.length()) { val b=balances.getJSONObject(i); put(b.getString("batch_id"), b.optInt("quantity_on_hand")) } }
         buildList {
             for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                add(LiveNetCardBatch(row.getString("id"), row.getString("product_id"), row.optString("batch_label"),
-                    row.optInt("quantity_received"), row.optInt("quantity_remaining"), row.optLong("unit_cost_minor")))
+                val row=rows.getJSONObject(i); val id=row.getString("id")
+                add(LiveNetCardBatch(id,row.getString("product_id"),row.optString("batch_code"),
+                    row.optInt("received_quantity"),byBatch[id] ?: 0,
+                    kotlin.math.round(row.optDouble("unit_cost")*100.0).toLong()))
             }
         }
     }
 
     suspend fun fetchNetworkCardSales(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetCardSale> = withContext(Dispatchers.IO) {
-        val rows = get(
-            "rest/v1/card_sales?network_id=eq.$networkId&select=id,quantity,unit_price_minor,total_minor,sold_at,stores(name),card_products(name,currency_code)&order=sold_at.desc&limit=${limit.coerceIn(1,200)}",
-            session.accessToken
-        )
+        val rows = get("rest/v1/card_sales?network_id=eq.$networkId&select=id,quantity,unit_price,total_amount,sold_at,stores(name),card_products(name)&order=sold_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken)
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                val product = row.optJSONObject("card_products")
-                add(LiveNetCardSale(
-                    row.getString("id"), row.optJSONObject("stores")?.optString("name").orEmpty(),
-                    product?.optString("name").orEmpty(), row.optInt("quantity"),
-                    row.optLong("unit_price_minor"), row.optLong("total_minor"),
-                    product?.optString("currency_code").orEmpty(), row.optString("sold_at")
-                ))
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i); val product=row.optJSONObject("card_products")
+                add(LiveNetCardSale(row.getString("id"),row.optJSONObject("stores")?.optString("name").orEmpty(),
+                    product?.optString("name").orEmpty(),row.optInt("quantity"),
+                    kotlin.math.round(row.optDouble("unit_price")*100.0).toLong(),
+                    kotlin.math.round(row.optDouble("total_amount")*100.0).toLong(),currency,row.optString("sold_at")))
             }
         }
     }
 
     suspend fun fetchStoreCardStock(session: LiveNetSession, storeId: String): List<LiveNetStoreCardStock> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/store_card_inventory?store_id=eq.$storeId&select=product_id,quantity_available,card_products(name,denomination_minor,currency_code)", session.accessToken)
+        val stores=get("rest/v1/stores?id=eq.$storeId&select=network_id",session.accessToken)
+        if(stores.length()==0) return@withContext emptyList()
+        val networkId=stores.getJSONObject(0).getString("network_id")
+        val balances=get("rest/v1/card_store_balances?store_id=eq.$storeId&select=product_id,quantity_available",session.accessToken)
+        val products=get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active",session.accessToken)
+        val productMap=buildMap { for(i in 0 until products.length()){val p=products.getJSONObject(i);put(p.getString("id"),p)} }
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                val product = row.optJSONObject("card_products") ?: continue
-                add(LiveNetStoreCardStock(row.getString("product_id"), product.optString("name"),
-                    product.optLong("denomination_minor"), product.optString("currency_code"), row.optInt("quantity_available")))
+            for(i in 0 until balances.length()){
+                val row=balances.getJSONObject(i);val p=productMap[row.getString("product_id")] ?: continue
+                add(LiveNetStoreCardStock(row.getString("product_id"),p.optString("name"),
+                    kotlin.math.round(p.optDouble("denomination")*100.0).toLong(),currency,row.optInt("quantity_available")))
             }
         }
     }
