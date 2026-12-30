@@ -63,6 +63,12 @@ begin
   if v_actor_role not in ('owner','admin') or v_actor_role is null then raise exception 'Network administrator permission required'; end if;
   if p_role not in ('admin','operator','viewer') then raise exception 'Unsupported member role'; end if;
   if p_role = 'admin' and v_actor_role <> 'owner' then raise exception 'Only the owner can assign administrator access'; end if;
+  if exists (select 1 from public.network_memberships where network_id = p_network_id and user_id = p_user_id and role = 'owner') then
+    raise exception 'The owner membership cannot be changed by this function';
+  end if;
+  if v_actor_role <> 'owner' and exists (select 1 from public.network_memberships where network_id = p_network_id and user_id = p_user_id and role = 'admin') then
+    raise exception 'Only the owner can change administrator membership';
+  end if;
   if not exists (select 1 from public.profiles where id = p_user_id) then raise exception 'User profile not found'; end if;
   insert into public.network_memberships(network_id, user_id, role, status)
     values (p_network_id, p_user_id, p_role, 'active')
