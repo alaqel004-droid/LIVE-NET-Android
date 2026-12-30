@@ -119,9 +119,9 @@ alter table public.inventory_items enable row level security;
 alter table public.stock_movements enable row level security;
 
 create policy inventory_items_read_member on public.inventory_items
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 create policy stock_movements_read_member on public.stock_movements
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 
 revoke all on function public.live_net_post_stock_movement(uuid,uuid,text,numeric,text,text,text,timestamptz) from public, anon;
 grant execute on function public.live_net_post_stock_movement(uuid,uuid,text,numeric,text,text,text,timestamptz) to authenticated;
