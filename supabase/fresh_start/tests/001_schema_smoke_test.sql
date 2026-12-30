@@ -1,5 +1,5 @@
 -- LIVE NET fresh-start schema smoke checks.
--- Run only after applying 001 through 007 in numeric order.
+-- Run only after applying 001 through 008 in numeric order.
 -- This script is read-only and creates no business or sample records.
 do $$
 declare
