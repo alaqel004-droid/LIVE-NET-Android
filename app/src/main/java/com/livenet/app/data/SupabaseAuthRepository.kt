@@ -584,7 +584,7 @@ class SupabaseAuthRepository(context: Context) {
         callRpc("live_net_receive_card_batch", session, JSONObject()
             .put("p_network_id", networkId).put("p_product_id", productId).put("p_batch_code", label.trim())
             .put("p_quantity", quantity).put("p_unit_cost", java.math.BigDecimal.valueOf(unitCostMinor, 2))
-            .put("p_idempotency_key", java.util.UUID.randomUUID().toString()))
+            .put("p_idempotency_key", java.util.UUID.nameUUIDFromBytes("$networkId:$productId:${label.trim()}".toByteArray()).toString()))
 
     suspend fun deliverCardsToStore(session: LiveNetSession, batchId: String, storeId: String, quantity: Int, note: String, clientDeliveryId: String) =
         callRpc("live_net_deliver_cards_to_store", session, JSONObject()
