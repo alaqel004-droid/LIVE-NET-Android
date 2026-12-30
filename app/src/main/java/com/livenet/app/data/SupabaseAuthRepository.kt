@@ -345,49 +345,77 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_phone", phone.trim()))
 
     suspend fun fetchFinancialSummary(
-        session: LiveNetSession,
-        networkId: String,
-        periodStart: String,
-        periodEnd: String
-    ): LiveNetFinancialSummary {
-        val row = callRpc("get_financial_summary", session, JSONObject()
-            .put("p_network_id", networkId)
-            .put("p_period_start", periodStart)
-            .put("p_period_end", periodEnd))
-        return LiveNetFinancialSummary(
-            row.optString("currency_code"), row.optLong("total_balance_minor"),
-            row.optLong("income_minor"), row.optLong("expense_minor"),
-            row.optLong("net_profit_minor"), row.optLong("maintenance_fund_balance_minor")
-        )
+        session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String
+    ): LiveNetFinancialSummary = withContext(Dispatchers.IO) {
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
+        val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_type,balance",session.accessToken)
+        var total=0.0; var maintenance=0.0
+        for(i in 0 until balances.length()){
+            val row=balances.getJSONObject(i);val type=row.optString("account_type");val value=row.optDouble("balance")
+            if(type in listOf("network","operational","maintenance","personal")) total+=value
+            if(type=="maintenance") maintenance+=value
+        }
+        val postings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=debit_amount,credit_amount,financial_accounts(account_type),financial_transactions!inner(transaction_type,occurred_at)&financial_transactions.occurred_at=gte.$periodStart&financial_transactions.occurred_at=lte.$periodEnd",session.accessToken)
+        var income=0.0;var expense=0.0
+        for(i in 0 until postings.length()){
+            val row=postings.getJSONObject(i);val accountType=row.optJSONObject("financial_accounts")?.optString("account_type").orEmpty()
+            val debit=row.optDouble("debit_amount");val credit=row.optDouble("credit_amount")
+            if(accountType=="income") income+=credit-debit
+            if(accountType=="expense") expense+=debit-credit
+        }
+        val incomeMinor=kotlin.math.round(income*100).toLong()
+        val expenseMinor=kotlin.math.round(expense*100).toLong()
+        LiveNetFinancialSummary(currency,kotlin.math.round(total*100).toLong(),incomeMinor,expenseMinor,
+            incomeMinor-expenseMinor,kotlin.math.round(maintenance*100).toLong())
     }
 
     suspend fun fetchMaintenanceAllocations(session: LiveNetSession, networkId: String): List<LiveNetMaintenanceAllocation> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/maintenance_fund_allocations?network_id=eq.$networkId&select=id,period_start,period_end,profit_minor,allocation_percent,amount_minor,created_at&order=created_at.desc&limit=24", session.accessToken)
+        val rows=get("rest/v1/maintenance_allocations?network_id=eq.$networkId&select=id,period_start,period_end,profit_base,allocation_percent,allocated_amount,created_at&order=created_at.desc&limit=24",session.accessToken)
         buildList {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                add(LiveNetMaintenanceAllocation(row.getString("id"), row.optString("period_start"),
-                    row.optString("period_end"), row.optLong("profit_minor"), row.optString("allocation_percent"),
-                    row.optLong("amount_minor"), row.optString("created_at")))
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                add(LiveNetMaintenanceAllocation(row.getString("id"),row.optString("period_start"),row.optString("period_end"),
+                    kotlin.math.round(row.optDouble("profit_base")*100).toLong(),row.optString("allocation_percent"),
+                    kotlin.math.round(row.optDouble("allocated_amount")*100).toLong(),row.optString("created_at")))
             }
         }
     }
 
-    suspend fun allocateMaintenanceProfit(session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String) =
-        callRpc("allocate_maintenance_fund_profit", session, JSONObject()
-            .put("p_network_id", networkId)
-            .put("p_period_start", periodStart)
-            .put("p_period_end", periodEnd))
-
-    suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_fund_percent", session.accessToken)
-        if (rows.length() == 0) null else LiveNetNetworkSettings(rows.getJSONObject(0).optString("maintenance_fund_percent", "0"))
+    suspend fun allocateMaintenanceProfit(session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String) {
+        val summary=fetchFinancialSummary(session,networkId,periodStart,periodEnd)
+        require(summary.netProfitMinor>0) { "لا يوجد ربح موجب لتخصيص نسبة الصيانة" }
+        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_type",session.accessToken)
+        var sourceId:String?=null;var maintenanceId:String?=null
+        for(i in 0 until accounts.length()){
+            val row=accounts.getJSONObject(i)
+            when(row.optString("account_type")){
+                "network" -> if(sourceId==null) sourceId=row.getString("id")
+                "maintenance" -> if(maintenanceId==null) maintenanceId=row.getString("id")
+            }
+        }
+        require(sourceId!=null && maintenanceId!=null) { "حساب الشبكة أو حساب الصيانة غير موجود" }
+        callRpc("live_net_allocate_maintenance_fund",session,JSONObject()
+            .put("p_network_id",networkId).put("p_source_account_id",sourceId).put("p_maintenance_account_id",maintenanceId)
+            .put("p_profit_base",java.math.BigDecimal.valueOf(summary.netProfitMinor,2))
+            .put("p_idempotency_key",java.util.UUID.nameUUIDFromBytes("$networkId:$periodStart:$periodEnd:maintenance".toByteArray()).toString())
+            .put("p_period_start",periodStart).put("p_period_end",periodEnd))
     }
 
-    suspend fun updateMaintenanceFundPercent(session: LiveNetSession, networkId: String, percent: String) =
-        callRpc("update_network_settings", session, JSONObject()
-            .put("p_network_id", networkId)
-            .put("p_maintenance_fund_percent", percent.toBigDecimal()))
+    suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
+        val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_allocation_percent",session.accessToken)
+        if(rows.length()==0) null else LiveNetNetworkSettings(if(rows.getJSONObject(0).isNull("maintenance_allocation_percent")) "" else rows.getJSONObject(0).optString("maintenance_allocation_percent"))
+    }
+
+    suspend fun updateMaintenanceFundPercent(session: LiveNetSession, networkId: String, percent: String) {
+        val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=personal_account_split_a,personal_account_split_b,settings",session.accessToken)
+        val current=if(rows.length()>0) rows.getJSONObject(0) else JSONObject()
+        callRpc("live_net_update_network_settings",session,JSONObject()
+            .put("p_network_id",networkId).put("p_maintenance_percent",percent.toBigDecimal())
+            .put("p_personal_split_a",if(current.isNull("personal_account_split_a")) JSONObject.NULL else current.opt("personal_account_split_a"))
+            .put("p_personal_split_b",if(current.isNull("personal_account_split_b")) JSONObject.NULL else current.opt("personal_account_split_b"))
+            .put("p_settings",if(current.has("settings")&&!current.isNull("settings")) current.getJSONObject("settings") else JSONObject()))
+    }
 
     suspend fun recordOpeningBalance(session: LiveNetSession, accountId: String, amountMinor: Long, description: String) =
         callRpc("record_account_opening_balance", session, JSONObject()
