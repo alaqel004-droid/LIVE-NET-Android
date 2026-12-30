@@ -33,6 +33,7 @@ create table if not exists public.stock_movements (
   foreign key (item_id, network_id) references public.inventory_items(id, network_id),
   unique (network_id, idempotency_key)
 );
+create unique index if not exists stores_id_network_uq on public.stores(id, network_id);
 create index if not exists stock_movements_store_item_time_idx
   on public.stock_movements(store_id, item_id, occurred_at, created_at);
 
@@ -110,8 +111,6 @@ alter table public.stock_movements enable row level security;
 create policy inventory_items_read_member on public.inventory_items
   for select to authenticated using (public.live_net_is_member(network_id));
 create policy stock_movements_read_member on public.stock_movements
-  for select to authenticated using (public.live_net_is_member(network_id));
-create policy stock_balances_read_member on public.stock_balances
   for select to authenticated using (public.live_net_is_member(network_id));
 
 revoke all on function public.live_net_post_stock_movement(uuid,uuid,text,numeric,text,text,text,timestamptz) from public, anon;
