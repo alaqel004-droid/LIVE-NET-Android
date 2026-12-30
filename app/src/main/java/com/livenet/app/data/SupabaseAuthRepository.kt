@@ -842,14 +842,37 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun completeEmailConfirmation(uri: android.net.Uri): LiveNetSession = withContext(Dispatchers.IO) {
-        val fragment = uri.fragment.orEmpty().split("&").mapNotNull { part ->
+        val params = linkedMapOf<String, String>()
+        uri.queryParameterNames.forEach { key ->
+            uri.getQueryParameter(key)?.let { params[key] = it }
+        }
+        uri.fragment.orEmpty().split("&").mapNotNull { part ->
             val pieces = part.split("=", limit = 2)
-            if (pieces.size == 2) java.net.URLDecoder.decode(pieces[0], "UTF-8") to java.net.URLDecoder.decode(pieces[1], "UTF-8") else null
-        }.toMap()
-        val error = fragment["error_description"] ?: fragment["error"]
-        if (!error.isNullOrBlank()) throw IllegalStateException(error.replace("+", " "))
-        val accessToken = fragment["access_token"] ?: throw IllegalStateException("رابط التأكيد غير مكتمل. أعد فتح أحدث رسالة تأكيد.")
-        val refreshToken = fragment["refresh_token"] ?: throw IllegalStateException("لم يصل رمز الجلسة من رابط التأكيد.")
+            if (pieces.size == 2) {
+                java.net.URLDecoder.decode(pieces[0], "UTF-8") to
+                    java.net.URLDecoder.decode(pieces[1], "UTF-8")
+            } else null
+        }.forEach { (key, value) -> params[key] = value }
+
+        val error = params["error_description"] ?: params["error"]
+        if (!error.isNullOrBlank()) {
+            throw IllegalStateException(error.replace("+", " "))
+        }
+
+        // Support confirmation links that return a token hash directly to the app.
+        params["token_hash"]?.takeIf { it.isNotBlank() }?.let { tokenHash ->
+            val type = params["type"]?.ifBlank { "signup" } ?: "signup"
+            val verified = post(
+                "auth/v1/verify",
+                JSONObject().put("token_hash", tokenHash).put("type", type)
+            )
+            return@withContext parseSession(verified).also { sessions.save(it) }
+        }
+
+        val accessToken = params["access_token"]
+            ?: throw IllegalStateException("رابط التأكيد غير مكتمل. أعد فتح أحدث رسالة تأكيد.")
+        val refreshToken = params["refresh_token"]
+            ?: throw IllegalStateException("لم يصل رمز الجلسة من رابط التأكيد.")
         val request = Request.Builder()
             .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/user")
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
@@ -857,9 +880,19 @@ class SupabaseAuthRepository(context: Context) {
             .get().build()
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("تعذر تأكيد البريد (HTTP ${response.code})")
+            if (!response.isSuccessful) {
+                val message = runCatching {
+                    val body = JSONObject(raw)
+                    body.optString("msg").ifBlank { body.optString("message") }
+                }.getOrNull().orEmpty()
+                throw IllegalStateException(
+                    message.ifBlank { "تعذر تأكيد البريد (HTTP ${response.code})" }
+                )
+            }
             val user = JSONObject(raw)
-            LiveNetSession(accessToken, refreshToken, user.getString("id"), user.optString("email")).also { sessions.save(it) }
+            LiveNetSession(
+                accessToken, refreshToken, user.getString("id"), user.optString("email")
+            ).also { sessions.save(it) }
         }
     }
 
