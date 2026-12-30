@@ -20,7 +20,7 @@ class LiveNetSyncWorker(
         var activeChange: LiveNetLocalDatabase.PendingChange? = null
 
         return try {
-            val changes = database.readPendingChanges(50)
+            val changes = database.readPendingChanges(networkId, 50)
             for (change in changes) {
                 activeChange = change
                 val payload = JSONObject(change.payload)
