@@ -21,6 +21,10 @@ Then run `tests/001_schema_smoke_test.sql`. The smoke test is read-only and veri
 - Network bootstrap: creating a network creates its owner membership, settings row, general account, and maintenance/development account in one transaction.
 - Access isolation: a user outside a network cannot read its records or call its protected RPCs; viewer/operator/admin roles are tested separately.
 - Management RPCs: only administrators can create stores, inventory items, card products, and personal accounts; only owners can assign administrator access; store assignments require active network membership.
+- Store workflow: request access, approve as operator/viewer, verify store and memberships, submit and review orders, and confirm rejected orders cannot be reviewed twice.
+- Card workflow: receive a central batch, deliver part to a store, verify central/store balances, sell from store stock, and confirm insufficient stock is rejected.
+- Store payments: submit cash/bank-transfer receipt, reject missing transfer references, confirm with a receiving account, and verify the balanced ledger posting is created once.
+- Financial ledger: test cash, bank, maintenance and personal account entries, transfers across asset/liability account types, opening balances, and one-time reversals.
 - Settings and audit: maintenance and personal split percentages can be configured without automatic profit splitting; audit events are writable only by authorized network operators/admins and cannot be edited or deleted.
 - Stock ledger: opening, receipt, issue, and adjustment movements update balances correctly; negative stock and cross-network references are rejected.
 - Financial ledger: balanced postings succeed; unbalanced postings, inactive accounts, and cross-network accounts are rejected; posted records cannot be updated or deleted.
