@@ -153,6 +153,23 @@ grant execute on function public.live_net_list_joinable_networks() to authentica
 grant execute on function public.live_net_submit_store_access_request(uuid,text,text,text) to authenticated;
 grant execute on function public.live_net_review_store_access_request(uuid,boolean,text) to authenticated;
 
+create or replace function public.live_net_set_network_member_status(p_network_id uuid,p_user_id uuid,p_status text)
+returns void language plpgsql security definer set search_path = '' as $ln_member_status$
+declare v_actor_role text; v_target_role text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select role into v_actor_role from public.network_memberships where network_id=p_network_id and user_id=auth.uid() and status='active';
+  select role into v_target_role from public.network_memberships where network_id=p_network_id and user_id=p_user_id;
+  if v_actor_role not in ('owner','admin') or v_actor_role is null then raise exception 'Network administrator permission required'; end if;
+  if v_target_role is null then raise exception 'Network member not found'; end if;
+  if v_target_role='owner' then raise exception 'Owner membership cannot be suspended'; end if;
+  if v_target_role='admin' and v_actor_role<>'owner' then raise exception 'Only the owner can suspend an administrator'; end if;
+  if p_status not in ('active','suspended') then raise exception 'Unsupported membership status'; end if;
+  update public.network_memberships set status=p_status where network_id=p_network_id and user_id=p_user_id;
+end; $ln_member_status$;
+revoke all on function public.live_net_set_network_member_status(uuid,uuid,text) from public,anon;
+grant execute on function public.live_net_set_network_member_status(uuid,uuid,text) to authenticated;
+
 revoke all on function public.live_net_create_store(uuid,uuid,text,text,text) from public,anon;
 revoke all on function public.live_net_archive_store(uuid,uuid) from public,anon;
 revoke all on function public.live_net_submit_store_order(uuid,text,text,integer,numeric) from public,anon;
