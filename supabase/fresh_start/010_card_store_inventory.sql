@@ -91,6 +91,84 @@ begin
   return v_sale_id;
 end; $ln_sell_store_cards$;
 
+-- Unified account entry, transfer, opening-balance and reversal RPCs.
+create or replace view public.financial_account_balances with (security_invoker=true) as
+select a.network_id,a.id as account_id,a.account_type,a.name,a.owner_user_id,
+  coalesce(sum(case when a.account_type in ('income','personal') then p.credit_amount-p.debit_amount
+    else p.debit_amount-p.credit_amount end),0)::numeric(18,2) as balance
+from public.financial_accounts a left join public.financial_postings p on p.account_id=a.id and p.network_id=a.network_id
+group by a.network_id,a.id,a.account_type,a.name,a.owner_user_id;
+
+create or replace function public.live_net_post_account_entry(
+  p_account_id uuid,p_entry_type text,p_amount numeric,p_description text,p_idempotency_key text
+) returns uuid language plpgsql security definer set search_path = '' as $ln_account_entry$
+declare v_network_id uuid;v_account_type text;v_cash_id uuid;v_lines jsonb;v_tx_type text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select network_id,account_type into v_network_id,v_account_type from public.financial_accounts where id=p_account_id and is_active;
+  if v_network_id is null then raise exception 'Active financial account not found'; end if;
+  if not public.live_net_is_member(v_network_id) then raise exception 'Active network membership required'; end if;
+  if not public.live_net_is_admin(v_network_id) and not exists(select 1 from public.network_memberships where network_id=v_network_id and user_id=auth.uid() and status='active' and role='operator') then raise exception 'Not authorized to post financial entries'; end if;
+  if p_amount is null or p_amount<=0 then raise exception 'Amount must be positive'; end if;
+  select id into v_cash_id from public.financial_accounts where network_id=v_network_id and account_type='network' and is_active order by created_at limit 1;
+  if v_cash_id is null then raise exception 'Network cash account is missing'; end if;
+  if p_account_id=v_cash_id then raise exception 'Choose an account other than the network cash account'; end if;
+  if p_entry_type='INCOME' and v_account_type='income' then
+    v_tx_type:='income';v_lines:=jsonb_build_array(jsonb_build_object('account_id',v_cash_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_account_id,'debit',0,'credit',p_amount));
+  elsif p_entry_type='EXPENSE' and v_account_type='expense' then
+    v_tx_type:='expense';v_lines:=jsonb_build_array(jsonb_build_object('account_id',p_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',v_cash_id,'debit',0,'credit',p_amount));
+  elsif p_entry_type='PERSONAL_CONTRIBUTION' and v_account_type='personal' then
+    v_tx_type:='contribution';v_lines:=jsonb_build_array(jsonb_build_object('account_id',v_cash_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_account_id,'debit',0,'credit',p_amount));
+  elsif p_entry_type='PERSONAL_WITHDRAWAL' and v_account_type='personal' then
+    v_tx_type:='withdrawal';v_lines:=jsonb_build_array(jsonb_build_object('account_id',p_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',v_cash_id,'debit',0,'credit',p_amount));
+  elsif p_entry_type='OPENING_BALANCE' and v_account_type not in ('income','expense') then
+    v_tx_type:='opening_balance';
+    if v_account_type='personal' then v_lines:=jsonb_build_array(jsonb_build_object('account_id',v_cash_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_account_id,'debit',0,'credit',p_amount));
+    else v_lines:=jsonb_build_array(jsonb_build_object('account_id',p_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',v_cash_id,'debit',0,'credit',p_amount)); end if;
+  else raise exception 'Entry type does not match the selected account'; end if;
+  return public.live_net_post_financial_transaction(v_network_id,v_tx_type,p_description,p_idempotency_key,v_lines,null,now());
+end; $ln_account_entry$;
+
+create or replace function public.live_net_post_account_transfer(
+  p_source_account_id uuid,p_destination_account_id uuid,p_amount numeric,p_description text,p_idempotency_key text
+) returns uuid language plpgsql security definer set search_path = '' as $ln_account_transfer$
+declare v_network_id uuid;v_source_network uuid;v_destination_network uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select network_id into v_source_network from public.financial_accounts where id=p_source_account_id and is_active;
+  select network_id into v_destination_network from public.financial_accounts where id=p_destination_account_id and is_active;
+  if v_source_network is null or v_destination_network is null or v_source_network<>v_destination_network then raise exception 'Both active accounts must belong to the same network'; end if;
+  v_network_id:=v_source_network;
+  if not public.live_net_is_member(v_network_id) then raise exception 'Active network membership required'; end if;
+  if p_source_account_id=p_destination_account_id or p_amount is null or p_amount<=0 then raise exception 'Invalid transfer details'; end if;
+  return public.live_net_post_financial_transaction(v_network_id,'transfer',p_description,p_idempotency_key,
+    jsonb_build_array(jsonb_build_object('account_id',p_destination_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_source_account_id,'debit',0,'credit',p_amount)),null,now());
+end; $ln_account_transfer$;
+
+create or replace function public.live_net_reverse_financial_transaction(p_transaction_id uuid,p_reason text)
+returns uuid language plpgsql security definer set search_path = '' as $ln_reverse_tx$
+declare v_tx public.financial_transactions%rowtype;v_lines jsonb;v_existing uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select * into v_tx from public.financial_transactions where id=p_transaction_id;
+  if not found then raise exception 'Financial transaction not found'; end if;
+  if not public.live_net_is_admin(v_tx.network_id) then raise exception 'Network administrator permission required'; end if;
+  if p_reason is null or length(trim(p_reason))<2 then raise exception 'A reversal reason is required'; end if;
+  select id into v_existing from public.financial_transactions where network_id=v_tx.network_id and reference='reversal:'||p_transaction_id::text;
+  if v_existing is not null then return v_existing; end if;
+  select jsonb_agg(jsonb_build_object('account_id',account_id,'debit',credit_amount,'credit',debit_amount)) into v_lines
+    from public.financial_postings where transaction_id=p_transaction_id;
+  return public.live_net_post_financial_transaction(v_tx.network_id,'adjustment','Reversal: '||trim(p_reason),
+    'reversal:'||p_transaction_id::text,v_lines,'reversal:'||p_transaction_id::text,now());
+end; $ln_reverse_tx$;
+
+revoke all on function public.live_net_post_account_entry(uuid,text,numeric,text,text) from public,anon;
+revoke all on function public.live_net_post_account_transfer(uuid,uuid,numeric,text,text) from public,anon;
+revoke all on function public.live_net_reverse_financial_transaction(uuid,text) from public,anon;
+grant execute on function public.live_net_post_account_entry(uuid,text,numeric,text,text) to authenticated;
+grant execute on function public.live_net_post_account_transfer(uuid,uuid,numeric,text,text) to authenticated;
+grant execute on function public.live_net_reverse_financial_transaction(uuid,text) to authenticated;
+
 revoke all on function public.live_net_deliver_cards_to_store(uuid,uuid,integer,text) from public,anon;
 revoke all on function public.live_net_sell_store_cards(uuid,uuid,integer,numeric,text,text) from public,anon;
 grant execute on function public.live_net_deliver_cards_to_store(uuid,uuid,integer,text) to authenticated;
