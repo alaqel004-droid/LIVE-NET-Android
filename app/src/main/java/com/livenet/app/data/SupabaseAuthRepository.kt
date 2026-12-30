@@ -356,7 +356,7 @@ class SupabaseAuthRepository(context: Context) {
             if(type in listOf("network","operational","maintenance","personal")) total+=value
             if(type=="maintenance") maintenance+=value
         }
-        val postings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=debit_amount,credit_amount,financial_accounts(account_type),financial_transactions!inner(transaction_type,occurred_at)&financial_transactions.occurred_at=gte.$periodStart&financial_transactions.occurred_at=lte.$periodEnd",session.accessToken)
+        val postings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=debit_amount,credit_amount,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type,occurred_at)&financial_transactions.occurred_at=gte.$periodStart&financial_transactions.occurred_at=lte.$periodEnd",session.accessToken)
         var income=0.0;var expense=0.0
         for(i in 0 until postings.length()){
             val row=postings.getJSONObject(i);val accountType=row.optJSONObject("financial_accounts")?.optString("account_type").orEmpty()
@@ -616,7 +616,7 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
         val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,name,account_type,is_active&order=created_at.asc",session.accessToken)
         val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance",session.accessToken)
-        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_accounts(account_type),financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken)
+        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken)
         val balanceMap=buildMap { for(i in 0 until balances.length()){val row=balances.getJSONObject(i);put(row.getString("account_id"),kotlin.math.round(row.optDouble("balance")*100).toLong())} }
         val opened=buildSet { for(i in 0 until openings.length()){val row=openings.getJSONObject(i);if(row.optJSONObject("financial_accounts")?.optString("account_type")!="network") add(row.getString("account_id"))} }
         val network=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
@@ -631,7 +631,7 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchFinancialEntries(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetFinancialEntry> = withContext(Dispatchers.IO) {
-        val rows=get("rest/v1/financial_postings?network_id=eq.$networkId&select=transaction_id,account_id,debit_amount,credit_amount,financial_accounts(account_type),financial_transactions!inner(transaction_type,description,occurred_at)&order=created_at.desc&limit=${(limit.coerceIn(1,200))*4}",session.accessToken)
+        val rows=get("rest/v1/financial_postings?network_id=eq.$networkId&select=transaction_id,account_id,debit_amount,credit_amount,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type,description,occurred_at)&order=created_at.desc&limit=${(limit.coerceIn(1,200))*4}",session.accessToken)
         buildList {
             for(i in 0 until rows.length()){
                 val row=rows.getJSONObject(i);val tx=row.optJSONObject("financial_transactions")?:continue
