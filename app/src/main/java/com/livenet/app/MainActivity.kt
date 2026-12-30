@@ -2374,7 +2374,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
     var contactName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount()) }
+    var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount(networkId)) }
     var cloudLoading by remember { mutableStateOf(true) }
     var applications by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreApplication>>(emptyList()) }
     var reviewingId by remember { mutableStateOf<String?>(null) }
