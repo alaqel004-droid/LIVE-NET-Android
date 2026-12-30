@@ -255,10 +255,12 @@ class LiveNetLocalDatabase(context: Context) :
         return id
     }
 
-    fun pendingSyncCount(): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM sync_outbox", null).use {
+    fun pendingSyncCount(networkId: String): Int {
+        require(networkId.isNotBlank())
+        return readableDatabase.rawQuery("SELECT COUNT(*) FROM sync_outbox WHERE network_id=?", arrayOf(networkId)).use {
             if (it.moveToFirst()) it.getInt(0) else 0
         }
+    }
 
     data class PendingChange(
         val id: String, val entityType: String, val entityId: String,
@@ -270,7 +272,7 @@ class LiveNetLocalDatabase(context: Context) :
         require(limit in 1..500)
         val changes = mutableListOf<PendingChange>()
         readableDatabase.rawQuery(
-            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox WHERE network_id=? ORDER BY created_at, id LIMIT ?",
+            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox WHERE network_id=? ORDER BY attempts, created_at, id LIMIT ?",
             arrayOf(networkId, limit.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
