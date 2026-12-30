@@ -37,6 +37,9 @@ begin
     raise exception 'Store card movement append-only trigger is missing';
   end if;
 
+  if to_regprocedure('public.live_net_can_access_operations(uuid)') is null then
+    raise exception 'Missing operation-level access helper';
+  end if;
   if to_regprocedure('public.live_net_create_network(text,text)') is null then
     raise exception 'Missing network creation RPC';
   end if;
