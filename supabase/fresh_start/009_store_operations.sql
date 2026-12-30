@@ -40,6 +40,11 @@ alter table public.store_access_requests enable row level security;
 alter table public.store_orders enable row level security;
 create policy store_access_requests_read_self_or_admin on public.store_access_requests for select to authenticated
   using (applicant_user_id = auth.uid() or public.live_net_is_admin(network_id));
+create policy profiles_read_network_admin on public.profiles for select to authenticated
+  using (
+    exists(select 1 from public.network_memberships m where m.user_id=profiles.id and public.live_net_is_admin(m.network_id))
+    or exists(select 1 from public.store_access_requests r where r.applicant_user_id=profiles.id and public.live_net_is_admin(r.network_id))
+  );
 create policy store_orders_read_member on public.store_orders for select to authenticated using (public.live_net_is_member(network_id));
 grant select on public.store_access_requests, public.store_orders to authenticated;
 
