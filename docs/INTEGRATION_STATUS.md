@@ -16,6 +16,7 @@
 The GitHub Actions workflow `.github/workflows/android-validation.yml` runs:
 
 - `gradle testDebugUnitTest`
+- `gradle lintDebug`
 - `gradle assembleDebug`
 
 A successful debug validation is not the same as a signed release APK or proof of full device-level behavior.
