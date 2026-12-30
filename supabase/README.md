@@ -11,6 +11,19 @@ This directory contains the schema and server-side workflows for the **new LIVE 
 - Do not manually insert balances or edit/delete financial ledger entries. Use the provided RPC workflows.
 - Review the SQL and confirm the target project before applying any migration. The repository files are source-controlled definitions; their presence does not mean they have been applied to a live project.
 
+## Apply the complete schema in Supabase (recommended)
+
+For a fresh LIVE NET Supabase project, use the consolidated script:
+
+1. Open the [LIVE NET Supabase project](https://supabase.com/dashboard/project/birdirqxcoclpzsucofd) and confirm that the project reference is `birdirqxcoclpzsucofd`.
+2. Open **SQL Editor** in the Supabase dashboard and create a new query.
+3. Open [ALL_MIGRATIONS.sql](./ALL_MIGRATIONS.sql), copy the entire file, and paste it into the SQL Editor.
+4. Run the query once. Wait for execution to finish and check that Supabase reports success.
+5. In **Table Editor**, confirm that the public schema contains `user_profiles`. The Android sign-in flow requires this table.
+6. If the query reports an error, stop and resolve that error before attempting sign-in. Do not run only selected fragments or create the missing table manually.
+
+The consolidated script contains migrations 001–025 in numeric order. **Do not run the individual migration files again after successfully running the consolidated script.** Run this only against the new, empty LIVE NET project. Applying the script in the repository does not apply it to Supabase automatically.
+
 ## Migration map
 
 | Migration | Purpose |
