@@ -101,6 +101,58 @@ begin
   if not found then raise exception 'Only pending orders can be reviewed'; end if;
 end; $ln_review_order$;
 
+create or replace function public.live_net_list_joinable_networks()
+returns table(network_id uuid,network_name text,currency_code char(3))
+language sql stable security definer set search_path = '' as $ln_joinable$
+  select n.id,n.name,n.currency_code from public.networks n
+  where n.status='active' and auth.uid() is not null
+    and not exists(select 1 from public.network_memberships m where m.network_id=n.id and m.user_id=auth.uid() and m.status='active')
+  order by n.created_at desc;
+ $ln_joinable$;
+
+create or replace function public.live_net_submit_store_access_request(
+  p_network_id uuid,p_store_name text,p_contact_name text,p_phone text
+) returns uuid language plpgsql security definer set search_path = '' as $ln_submit_access$
+declare v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if not exists(select 1 from public.networks where id=p_network_id and status='active') then raise exception 'Active network not found'; end if;
+  if exists(select 1 from public.network_memberships where network_id=p_network_id and user_id=auth.uid() and status='active') then raise exception 'User is already a network member'; end if;
+  if p_store_name is null or length(trim(p_store_name)) not between 1 and 120 then raise exception 'Invalid store name'; end if;
+  insert into public.store_access_requests(network_id,applicant_user_id,store_name,contact_name,phone)
+    values(p_network_id,auth.uid(),trim(p_store_name),nullif(trim(p_contact_name),''),nullif(trim(p_phone),''))
+    returning id into v_id;
+  return v_id;
+end; $ln_submit_access$;
+
+create or replace function public.live_net_review_store_access_request(p_request_id uuid,p_approve boolean,p_review_note text default null)
+returns uuid language plpgsql security definer set search_path = '' as $ln_review_access$
+declare v_req public.store_access_requests%rowtype; v_store_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select * into v_req from public.store_access_requests where id=p_request_id for update;
+  if not found then raise exception 'Store access request not found'; end if;
+  if not public.live_net_is_admin(v_req.network_id) then raise exception 'Network administrator permission required'; end if;
+  if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
+  if p_approve then
+    insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
+    insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,'operator','active')
+      on conflict(network_id,user_id) do update set role='operator',status='active';
+    insert into public.store_memberships(store_id,user_id,role,status) values(v_store_id,v_req.applicant_user_id,'manager','active')
+      on conflict(store_id,user_id) do update set role='manager',status='active';
+  end if;
+  update public.store_access_requests set status=case when p_approve then 'approved' else 'rejected' end,
+    review_note=nullif(trim(p_review_note),''),reviewed_by=auth.uid(),reviewed_at=now(),updated_at=now() where id=p_request_id;
+  return v_store_id;
+end; $ln_review_access$;
+
+revoke all on function public.live_net_list_joinable_networks() from public,anon;
+revoke all on function public.live_net_submit_store_access_request(uuid,text,text,text) from public,anon;
+revoke all on function public.live_net_review_store_access_request(uuid,boolean,text) from public,anon;
+grant execute on function public.live_net_list_joinable_networks() to authenticated;
+grant execute on function public.live_net_submit_store_access_request(uuid,text,text,text) to authenticated;
+grant execute on function public.live_net_review_store_access_request(uuid,boolean,text) to authenticated;
+
 revoke all on function public.live_net_create_store(uuid,uuid,text,text,text) from public,anon;
 revoke all on function public.live_net_archive_store(uuid,uuid) from public,anon;
 revoke all on function public.live_net_submit_store_order(uuid,text,text,integer,numeric) from public,anon;
