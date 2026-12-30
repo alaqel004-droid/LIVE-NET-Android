@@ -6,6 +6,23 @@ alter table public.financial_accounts drop constraint if exists financial_accoun
 alter table public.financial_accounts add constraint financial_accounts_account_type_check
   check (account_type in ('network','maintenance','personal','operational','income','expense'));
 
+-- Extend financial account creation to the full account type set.
+create or replace function public.live_net_create_financial_account(
+  p_network_id uuid, p_account_type text, p_name text, p_owner_user_id uuid default null
+) returns uuid language plpgsql security definer set search_path = '' as $ln_account$
+declare v_id uuid;
+begin
+  if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
+  if p_account_type not in ('network','maintenance','personal','operational','income','expense') then raise exception 'Unsupported financial account type'; end if;
+  if p_name is null or length(trim(p_name)) not between 1 and 120 then raise exception 'Invalid financial account name'; end if;
+  if p_account_type = 'personal' and p_owner_user_id is null then raise exception 'Personal account owner is required'; end if;
+  if p_account_type <> 'personal' and p_owner_user_id is not null then raise exception 'Only personal accounts may have a personal owner'; end if;
+  if p_owner_user_id is not null and not exists (select 1 from public.network_memberships where network_id = p_network_id and user_id = p_owner_user_id and status = 'active') then raise exception 'Personal account owner must be an active network member'; end if;
+  insert into public.financial_accounts(network_id, account_type, name, owner_user_id)
+    values (p_network_id, p_account_type, trim(p_name), p_owner_user_id) returning id into v_id;
+  return v_id;
+end; $ln_account$;
+
 -- Final bootstrap definition includes the complete standard account set.
 create or replace function public.live_net_create_network(p_name text, p_currency_code text default 'SAR')
 returns uuid language plpgsql security definer set search_path = '' as $ln_bootstrap$
