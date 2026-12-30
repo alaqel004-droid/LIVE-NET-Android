@@ -70,6 +70,7 @@ begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   update public.stores set status='archived' where id=p_store_id and network_id=p_network_id;
   if not found then raise exception 'Store not found'; end if;
+  update public.store_memberships set status='suspended' where store_id=p_store_id and status='active';
 end; $ln_archive_store$;
 
 create or replace function public.live_net_submit_store_order(
@@ -104,7 +105,7 @@ begin
   if v_network_id is null then raise exception 'Order not found'; end if;
   if not public.live_net_is_admin(v_network_id) then raise exception 'Network administrator permission required'; end if;
   update public.store_orders set status=case when p_approve then 'approved' else 'rejected' end,
-    rejection_reason=case when p_approve then null else nullif(trim(p_rejection_reason),'') end, reviewed_by=auth.uid(),reviewed_at=now()
+    rejection_reason=case when p_approve then null else nullif(trim(p_rejection_reason),'') end, reviewed_by=auth.uid(),reviewed_at=now(),updated_at=now()
     where id=p_order_id and status='pending';
   if not found then raise exception 'Only pending orders can be reviewed'; end if;
 end; $ln_review_order$;
