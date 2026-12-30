@@ -70,6 +70,13 @@ returns boolean language sql stable security definer set search_path = '' as $$
       and m.status = 'active' and m.role in ('owner','admin'));
 $$;
 
+create or replace function public.live_net_can_access_operations(p_network_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $ln_can_access$
+  select exists (select 1 from public.network_memberships m
+    where m.network_id=p_network_id and m.user_id=auth.uid()
+      and m.status='active' and m.role in ('owner','admin','operator'));
+$ln_can_access$;
+
 create or replace function public.live_net_create_network(p_name text, p_currency_code text default 'SAR')
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_network_id uuid;
@@ -164,15 +171,17 @@ create policy settings_read_member on public.network_settings for select to auth
 create policy settings_admin_update on public.network_settings for update to authenticated using (public.live_net_is_admin(network_id)) with check (public.live_net_is_admin(network_id));
 create policy stores_read_member on public.stores for select to authenticated using (public.live_net_is_member(network_id));
 create policy store_memberships_read_network on public.store_memberships for select to authenticated using (exists (select 1 from public.stores s where s.id = store_id and public.live_net_is_member(s.network_id)));
-create policy financial_accounts_read_member on public.financial_accounts for select to authenticated using (public.live_net_is_member(network_id));
+create policy financial_accounts_read_member on public.financial_accounts for select to authenticated using (public.live_net_can_access_operations(network_id));
 create policy audit_read_admin on public.audit_events for select to authenticated using (network_id is not null and public.live_net_is_admin(network_id));
 
 revoke all on function public.live_net_handle_new_auth_user() from public, anon, authenticated;
 revoke all on function public.live_net_is_member(uuid) from public, anon;
 revoke all on function public.live_net_is_admin(uuid) from public, anon;
+revoke all on function public.live_net_can_access_operations(uuid) from public, anon;
 revoke all on function public.live_net_create_network(text,text) from public, anon;
 grant execute on function public.live_net_is_member(uuid) to authenticated;
 grant execute on function public.live_net_is_admin(uuid) to authenticated;
+grant execute on function public.live_net_can_access_operations(uuid) to authenticated;
 grant execute on function public.live_net_create_network(text,text) to authenticated;
 grant select, update on public.profiles to authenticated;
 grant select on public.networks, public.network_memberships, public.network_settings, public.stores, public.store_memberships, public.financial_accounts, public.audit_events to authenticated;
@@ -320,9 +329,9 @@ alter table public.inventory_items enable row level security;
 alter table public.stock_movements enable row level security;
 
 create policy inventory_items_read_member on public.inventory_items
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 create policy stock_movements_read_member on public.stock_movements
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 
 revoke all on function public.live_net_post_stock_movement(uuid,uuid,text,numeric,text,text,text,timestamptz) from public, anon;
 grant execute on function public.live_net_post_stock_movement(uuid,uuid,text,numeric,text,text,text,timestamptz) to authenticated;
@@ -485,9 +494,9 @@ group by a.network_id, a.id, a.account_type, a.name, a.owner_user_id;
 alter table public.financial_transactions enable row level security;
 alter table public.financial_postings enable row level security;
 create policy financial_transactions_read_member on public.financial_transactions
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 create policy financial_postings_read_member on public.financial_postings
-  for select to authenticated using (public.live_net_is_member(network_id));
+  for select to authenticated using (public.live_net_can_access_operations(network_id));
 
 revoke all on function public.live_net_create_financial_account(uuid,text,text,uuid) from public, anon;
 revoke all on function public.live_net_post_financial_transaction(uuid,text,text,text,jsonb,text,timestamptz) from public, anon;
@@ -759,11 +768,11 @@ alter table public.card_batches enable row level security;
 alter table public.card_inventory_movements enable row level security;
 alter table public.card_sales enable row level security;
 alter table public.payment_receipts enable row level security;
-create policy card_products_read_member on public.card_products for select to authenticated using (public.live_net_is_member(network_id));
-create policy card_batches_read_member on public.card_batches for select to authenticated using (public.live_net_is_member(network_id));
-create policy card_movements_read_member on public.card_inventory_movements for select to authenticated using (public.live_net_is_member(network_id));
-create policy card_sales_read_member on public.card_sales for select to authenticated using (public.live_net_is_member(network_id));
-create policy payment_receipts_read_member on public.payment_receipts for select to authenticated using (public.live_net_is_member(network_id));
+create policy card_products_read_member on public.card_products for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy card_batches_read_member on public.card_batches for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy card_movements_read_member on public.card_inventory_movements for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy card_sales_read_member on public.card_sales for select to authenticated using (public.live_net_can_access_operations(network_id));
+create policy payment_receipts_read_member on public.payment_receipts for select to authenticated using (public.live_net_can_access_operations(network_id));
 
 revoke all on function public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text) from public, anon;
 grant execute on function public.live_net_record_card_payment(uuid,uuid,uuid,uuid,numeric,text,text,text) to authenticated;
@@ -1018,7 +1027,7 @@ begin
 end; $ln_maintenance$;
 
 alter table public.maintenance_allocations enable row level security;
-create policy maintenance_allocations_read_member on public.maintenance_allocations for select to authenticated using (public.live_net_is_member(network_id));
+create policy maintenance_allocations_read_member on public.maintenance_allocations for select to authenticated using (public.live_net_can_access_operations(network_id));
 revoke all on function public.live_net_allocate_maintenance_fund(uuid,uuid,uuid,numeric,text,date,date) from public, anon;
 grant execute on function public.live_net_allocate_maintenance_fund(uuid,uuid,uuid,numeric,text,date,date) to authenticated;
 grant select on public.maintenance_allocations to authenticated;
@@ -1499,7 +1508,7 @@ select m.network_id,m.store_id,m.product_id,
 from public.card_store_movements m group by m.network_id,m.store_id,m.product_id;
 
 alter table public.card_store_movements enable row level security;
-create policy card_store_movements_read_member on public.card_store_movements for select to authenticated using(public.live_net_is_member(network_id));
+create policy card_store_movements_read_member on public.card_store_movements for select to authenticated using(public.live_net_can_access_operations(network_id));
 grant select on public.card_store_movements,public.card_store_balances to authenticated;
 
 create or replace function public.live_net_deliver_cards_to_store(
@@ -1701,7 +1710,7 @@ create table if not exists public.store_payment_submissions (
 create index if not exists store_payment_submissions_network_idx on public.store_payment_submissions(network_id,status,created_at desc);
 create index if not exists store_payment_submissions_store_idx on public.store_payment_submissions(store_id,created_at desc);
 alter table public.store_payment_submissions enable row level security;
-create policy store_payment_submissions_read_member on public.store_payment_submissions for select to authenticated using(public.live_net_is_member(network_id));
+create policy store_payment_submissions_read_member on public.store_payment_submissions for select to authenticated using(public.live_net_can_access_operations(network_id));
 grant select on public.store_payment_submissions to authenticated;
 
 create or replace function public.live_net_submit_store_payment(
