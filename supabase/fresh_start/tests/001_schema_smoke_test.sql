@@ -1,5 +1,5 @@
 -- LIVE NET fresh-start schema smoke checks.
--- Run only after applying 001 through 009 in numeric order.
+-- Run only after applying 001 through 011 in numeric order.
 -- This script is read-only and creates no business or sample records.
 do $$
 declare
@@ -9,7 +9,7 @@ declare
     'financial_accounts','financial_transactions','financial_postings',
     'inventory_items','stock_movements','card_products','card_batches',
     'card_inventory_movements','card_sales','payment_receipts',
-    'registered_devices','sync_events','maintenance_allocations','store_access_requests','store_orders'
+    'registered_devices','sync_events','maintenance_allocations','store_access_requests','store_orders','card_store_movements','store_payment_submissions'
   ];
 begin
   foreach v_table in array v_tables loop
@@ -49,7 +49,14 @@ begin
      or to_regprocedure('public.live_net_review_store_access_request(uuid,boolean,text)') is null
      or to_regprocedure('public.live_net_submit_store_order(uuid,text,text,integer,numeric)') is null
      or to_regprocedure('public.live_net_review_store_order(uuid,boolean,text)') is null
-     or to_regprocedure('public.live_net_set_network_member_status(uuid,uuid,text)') is null then
+     or to_regprocedure('public.live_net_set_network_member_status(uuid,uuid,text)') is null
+     or to_regprocedure('public.live_net_post_account_entry(uuid,text,numeric,text,text)') is null
+     or to_regprocedure('public.live_net_post_account_transfer(uuid,uuid,numeric,text,text)') is null
+     or to_regprocedure('public.live_net_reverse_financial_transaction(uuid,text)') is null
+     or to_regprocedure('public.live_net_deliver_cards_to_store(uuid,uuid,integer,text)') is null
+     or to_regprocedure('public.live_net_sell_store_cards(uuid,uuid,integer,numeric,text,text)') is null
+     or to_regprocedure('public.live_net_submit_store_payment(uuid,text,numeric,text,text,text,text)') is null
+     or to_regprocedure('public.live_net_review_store_payment(uuid,boolean,uuid,text)') is null then
     raise exception 'One or more management RPCs are missing';
   end if;
   raise notice 'LIVE NET schema smoke checks passed.';
