@@ -41,7 +41,9 @@ begin
      or to_regprocedure('public.live_net_create_card_product(uuid,text,numeric,integer)') is null
      or to_regprocedure('public.live_net_create_personal_account(uuid,uuid,text)') is null
      or to_regprocedure('public.live_net_add_network_member(uuid,uuid,text)') is null
-     or to_regprocedure('public.live_net_add_store_member(uuid,uuid,uuid,text)') is null then
+     or to_regprocedure('public.live_net_add_store_member(uuid,uuid,uuid,text)') is null
+     or to_regprocedure('public.live_net_update_network_settings(uuid,numeric,numeric,numeric,jsonb)') is null
+     or to_regprocedure('public.live_net_write_audit_event(uuid,text,text,text,jsonb)') is null then
     raise exception 'One or more management RPCs are missing';
   end if;
   raise notice 'LIVE NET schema smoke checks passed.';
