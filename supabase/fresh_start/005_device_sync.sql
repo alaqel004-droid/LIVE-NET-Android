@@ -52,6 +52,7 @@ create or replace function public.live_net_publish_sync_event(
 declare v_event_id bigint;
 begin
   if auth.uid() is null or not public.live_net_is_member(p_network_id) then raise exception 'Active network membership required'; end if;
+  if p_idempotency_key is null or length(trim(p_idempotency_key)) not between 8 and 160 then raise exception 'Invalid idempotency key'; end if;
   if not exists (select 1 from public.registered_devices d where d.id = p_device_id
       and d.network_id = p_network_id and d.user_id = auth.uid() and d.status = 'active') then
     raise exception 'Active device registration required';
@@ -96,7 +97,7 @@ grant execute on function public.live_net_sync_events_since(uuid,bigint,integer)
 grant select on public.registered_devices, public.sync_events to authenticated;
 
 create or replace function public.live_net_revoke_device(p_network_id uuid, p_device_id uuid)
-returns void language plpgsql security definer set search_path = '' as $
+returns void language plpgsql security definer set search_path = '' as $ln_revoke$
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if not public.live_net_is_admin(p_network_id) and not exists (
@@ -105,12 +106,12 @@ begin
   ) then raise exception 'Not authorized to revoke this device'; end if;
   update public.registered_devices set status = 'revoked'
     where id = p_device_id and network_id = p_network_id and status = 'active';
-end; $;
+end; $ln_revoke$;
 revoke all on function public.live_net_revoke_device(uuid,uuid) from public, anon;
 grant execute on function public.live_net_revoke_device(uuid,uuid) to authenticated;
 
 -- Enable Postgres Changes for the sync feed when the standard Supabase publication exists.
-do $
+do $ln_publication$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
      and not exists (
@@ -119,6 +120,6 @@ begin
      ) then
     execute 'alter publication supabase_realtime add table public.sync_events';
   end if;
-end $;
+end $ln_publication$;
 
 commit;
