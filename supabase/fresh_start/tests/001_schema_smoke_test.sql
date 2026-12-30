@@ -36,5 +36,13 @@ begin
   if to_regprocedure('public.live_net_revoke_device(uuid,uuid)') is null then
     raise exception 'Missing device revocation RPC';
   end if;
+  if to_regprocedure('public.live_net_create_store(uuid,text)') is null
+     or to_regprocedure('public.live_net_create_inventory_item(uuid,text,text,text)') is null
+     or to_regprocedure('public.live_net_create_card_product(uuid,text,numeric,integer)') is null
+     or to_regprocedure('public.live_net_create_personal_account(uuid,uuid,text)') is null
+     or to_regprocedure('public.live_net_add_network_member(uuid,uuid,text)') is null
+     or to_regprocedure('public.live_net_add_store_member(uuid,uuid,uuid,text)') is null then
+    raise exception 'One or more management RPCs are missing';
+  end if;
   raise notice 'LIVE NET schema smoke checks passed.';
 end $$;
