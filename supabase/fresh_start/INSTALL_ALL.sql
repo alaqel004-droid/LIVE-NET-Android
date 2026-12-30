@@ -1405,6 +1405,44 @@ begin
   if p_status not in ('active','suspended') then raise exception 'Unsupported membership status'; end if;
   update public.network_memberships set status=p_status where network_id=p_network_id and user_id=p_user_id;
 end; $ln_member_status$;
+create or replace function public.live_net_review_store_access_request_as_role(
+  p_request_id uuid,p_approve boolean,p_role text default 'operator',p_review_note text default null
+) returns uuid language plpgsql security definer set search_path = '' as $ln_review_access_role$
+declare v_req public.store_access_requests%rowtype;v_store_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_role not in ('operator','viewer') then raise exception 'Unsupported applicant role'; end if;
+  select * into v_req from public.store_access_requests where id=p_request_id for update;
+  if not found then raise exception 'Store access request not found'; end if;
+  if not public.live_net_is_admin(v_req.network_id) then raise exception 'Network administrator permission required'; end if;
+  if v_req.status<>'pending' then raise exception 'Only pending requests can be reviewed'; end if;
+  if p_approve then
+    insert into public.stores(network_id,name,contact_name,phone) values(v_req.network_id,v_req.store_name,v_req.contact_name,v_req.phone) returning id into v_store_id;
+    insert into public.network_memberships(network_id,user_id,role,status) values(v_req.network_id,v_req.applicant_user_id,p_role,'active')
+      on conflict(network_id,user_id) do update set role=excluded.role,status='active';
+    insert into public.store_memberships(store_id,user_id,role,status) values(v_store_id,v_req.applicant_user_id,case when p_role='viewer' then 'viewer' else 'manager' end,'active')
+      on conflict(store_id,user_id) do update set role=excluded.role,status='active';
+  end if;
+  update public.store_access_requests set status=case when p_approve then 'approved' else 'rejected' end,
+    review_note=nullif(trim(p_review_note),''),reviewed_by=auth.uid(),reviewed_at=now(),updated_at=now() where id=p_request_id;
+  return v_store_id;
+end; $ln_review_access_role$;
+
+create or replace function public.live_net_approve_network_access_request(p_network_id uuid,p_user_id uuid,p_role text)
+returns uuid language plpgsql security definer set search_path = '' as $ln_approve_network_access$
+declare v_request_id uuid;
+begin
+  if not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
+  select id into v_request_id from public.store_access_requests where network_id=p_network_id and applicant_user_id=p_user_id and status='pending' order by created_at desc limit 1;
+  if v_request_id is null then raise exception 'Pending access request not found'; end if;
+  return public.live_net_review_store_access_request_as_role(v_request_id,true,p_role,null);
+end; $ln_approve_network_access$;
+
+revoke all on function public.live_net_review_store_access_request_as_role(uuid,boolean,text,text) from public,anon;
+revoke all on function public.live_net_approve_network_access_request(uuid,uuid,text) from public,anon;
+grant execute on function public.live_net_review_store_access_request_as_role(uuid,boolean,text,text) to authenticated;
+grant execute on function public.live_net_approve_network_access_request(uuid,uuid,text) to authenticated;
+
 revoke all on function public.live_net_set_network_member_status(uuid,uuid,text) from public,anon;
 grant execute on function public.live_net_set_network_member_status(uuid,uuid,text) to authenticated;
 
