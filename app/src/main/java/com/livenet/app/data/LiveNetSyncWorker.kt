@@ -64,10 +64,10 @@ class LiveNetSyncWorker(
                     change.entityType == "financial_entry" && change.operation == "INSERT" -> {
                         // Use the server RPC's idempotency key so a retry after a lost
                         // response cannot create the same financial transaction twice.
-                        val entryType = payload.getString("entry_type").takeIf {
-                            LiveNetSyncPolicy.supportsFinancialEntry(it)
-                        }
-                        if (entryType == null) {
+                        val entryType = payload.optString("entry_type")
+                        val accountId = payload.optString("account_key")
+                        val amountMinor = payload.optLong("amount_minor", 0L)
+                        if (!LiveNetSyncPolicy.supportsFinancialEntry(entryType)) {
                             database.recordSyncFailure(
                                 change.id,
                                 "نوع القيد يحتاج إلى مسار مزامنة مخصص: ${payload.optString("entry_type")}"
@@ -75,11 +75,16 @@ class LiveNetSyncWorker(
                             activeChange = null
                             continue
                         }
+                        if (!LiveNetSyncPolicy.isValidFinancialEntryPayload(entryType, accountId, amountMinor, change.entityId)) {
+                            database.recordSyncFailure(change.id, "بيانات القيد المالي غير مكتملة أو غير صالحة")
+                            activeChange = null
+                            continue
+                        }
                         api.postFinancialEntry(
                             session = session,
-                            accountId = payload.getString("account_key"),
+                            accountId = accountId,
                             entryType = entryType,
-                            amountMinor = payload.getLong("amount_minor"),
+                            amountMinor = amountMinor,
                             description = payload.optString("description"),
                             clientEntryId = change.entityId
                         )
