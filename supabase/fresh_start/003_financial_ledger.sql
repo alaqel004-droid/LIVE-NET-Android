@@ -120,7 +120,8 @@ end; $$;
 
 create or replace view public.financial_account_balances with (security_invoker = true) as
 select a.network_id, a.id as account_id, a.account_type, a.name, a.owner_user_id,
-  coalesce(sum(p.debit_amount - p.credit_amount), 0)::numeric(18,2) as balance
+  coalesce(sum(case when a.account_type = 'income' then p.credit_amount - p.debit_amount
+    else p.debit_amount - p.credit_amount end), 0)::numeric(18,2) as balance
 from public.financial_accounts a
 left join public.financial_postings p on p.account_id = a.id and p.network_id = a.network_id
 group by a.network_id, a.id, a.account_type, a.name, a.owner_user_id;
