@@ -1643,3 +1643,709 @@ grant execute on function public.reverse_financial_entry(uuid,text) to authentic
 grant execute on function public.reverse_financial_transfer(uuid,text) to authenticated;
 
 commit;
+
+-- ===== 009_network_currency_integrity.sql =====
+-- LIVE NET: enforce one currency per network across financial operations.
+-- Apply after migrations 001-008 in the NEW Supabase project only.
+begin;
+
+alter table public.networks
+  add constraint networks_id_currency_uq unique (id,currency_code);
+
+alter table public.card_products
+  add constraint card_products_network_id_currency_uq unique (network_id,id,currency_code),
+  add constraint card_products_network_currency_fk
+    foreign key (network_id,currency_code)
+    references public.networks(id,currency_code);
+
+alter table public.financial_accounts
+  add constraint financial_accounts_network_currency_fk
+    foreign key (network_id,currency_code)
+    references public.networks(id,currency_code);
+
+alter table public.payment_receipts
+  add constraint payment_receipts_network_id_currency_uq unique (network_id,id,currency_code),
+  add constraint payment_receipts_network_currency_fk
+    foreign key (network_id,currency_code)
+    references public.networks(id,currency_code);
+
+commit;
+
+-- ===== 010_secure_sync_event_feed.sql =====
+-- LIVE NET: server-generated, admin-scoped incremental synchronization feed.
+-- Apply after migrations 001-009 in the NEW Supabase project only.
+begin;
+
+-- A network member must not be able to read the raw network-wide event stream.
+drop policy if exists sync_events_member_read on public.sync_events;
+create policy sync_events_admin_read on public.sync_events
+for select to authenticated
+using (public.is_network_admin(network_id));
+revoke select on public.sync_events from authenticated;
+
+-- Events are generated from committed business-table changes, never accepted
+-- as arbitrary JSON writes from an Android client.
+create or replace function public.capture_sync_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row jsonb;
+  v_network_id uuid;
+  v_entity_id uuid;
+  v_actor_id uuid;
+  v_operation text;
+begin
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+
+  v_row := to_jsonb(new);
+  v_network_id := nullif(v_row ->> 'network_id','')::uuid;
+  v_entity_id := nullif(v_row ->> 'id','')::uuid;
+  v_actor_id := coalesce(
+    (select auth.uid()),
+    nullif(v_row ->> 'created_by','')::uuid,
+    nullif(v_row ->> 'submitted_by','')::uuid,
+    nullif(v_row ->> 'reviewed_by','')::uuid,
+    nullif(v_row ->> 'updated_by','')::uuid,
+    nullif(v_row ->> 'user_id','')::uuid
+  );
+
+  if v_network_id is null or v_entity_id is null then
+    raise exception 'SYNC_EVENT_MISSING_ENTITY_CONTEXT';
+  end if;
+  if v_actor_id is null then
+    raise exception 'SYNC_EVENT_MISSING_ACTOR';
+  end if;
+
+  v_operation := case when tg_op = 'INSERT' then 'INSERT' else 'UPDATE' end;
+
+  insert into public.sync_events(
+    network_id,entity_type,entity_id,operation,payload,
+    actor_user_id,client_event_id
+  ) values (
+    v_network_id,tg_table_name,v_entity_id,v_operation,v_row,
+    v_actor_id,gen_random_uuid()
+  );
+
+  return new;
+end;
+$$;
+
+-- Install only on tables whose rows are meaningful sync entities.
+drop trigger if exists sync_capture_stores on public.stores;
+create trigger sync_capture_stores after insert or update on public.stores
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_store_applications on public.store_applications;
+create trigger sync_capture_store_applications after insert or update on public.store_applications
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_orders on public.orders;
+create trigger sync_capture_orders after insert or update on public.orders
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_card_products on public.card_products;
+create trigger sync_capture_card_products after insert or update on public.card_products
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_card_batches on public.card_batches;
+create trigger sync_capture_card_batches after insert or update on public.card_batches
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_card_sales on public.card_sales;
+create trigger sync_capture_card_sales after insert or update on public.card_sales
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_financial_accounts on public.financial_accounts;
+create trigger sync_capture_financial_accounts after insert or update on public.financial_accounts
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_financial_entries on public.financial_entries;
+create trigger sync_capture_financial_entries after insert on public.financial_entries
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_store_card_inventory on public.store_card_inventory;
+create trigger sync_capture_store_card_inventory after insert or update on public.store_card_inventory
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_card_inventory_movements on public.card_inventory_movements;
+create trigger sync_capture_card_inventory_movements after insert on public.card_inventory_movements
+for each row execute function public.capture_sync_event();
+
+drop trigger if exists sync_capture_payment_receipts on public.payment_receipts;
+create trigger sync_capture_payment_receipts after insert or update on public.payment_receipts
+for each row execute function public.capture_sync_event();
+
+-- Cursor-based incremental pull. Cursor is (created_at,id) to avoid skipping
+-- rows sharing the same timestamp. Only active network administrators may call it.
+create or replace function public.pull_network_sync_events(
+  p_network_id uuid,
+  p_after_created_at timestamptz default '-infinity',
+  p_after_event_id uuid default '00000000-0000-0000-0000-000000000000',
+  p_limit integer default 200
+)
+returns setof public.sync_events
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_limit is null or p_limit < 1 or p_limit > 500 then
+    raise exception 'INVALID_SYNC_PAGE_SIZE';
+  end if;
+
+  return query
+  select e.*
+  from public.sync_events e
+  where e.network_id = p_network_id
+    and (e.created_at,e.id) > (coalesce(p_after_created_at,'-infinity'::timestamptz),coalesce(p_after_event_id,'00000000-0000-0000-0000-000000000000'::uuid))
+  order by e.created_at,e.id
+  limit p_limit;
+end;
+$$;
+
+revoke execute on function public.capture_sync_event() from public, anon, authenticated;
+revoke execute on function public.pull_network_sync_events(uuid,timestamptz,uuid,integer) from public, anon;
+grant execute on function public.pull_network_sync_events(uuid,timestamptz,uuid,integer) to authenticated;
+
+commit;
+
+-- ===== 011_admin_setup_workflows.sql =====
+-- LIVE NET: administrator-only setup RPCs for financial accounts and card catalog.
+-- Apply after migrations 001-010 in the NEW Supabase project only.
+begin;
+
+-- Settings rows use network_id as their entity identity (rather than id).
+create or replace function public.capture_sync_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row jsonb;
+  v_network_id uuid;
+  v_entity_id uuid;
+  v_actor_id uuid;
+  v_operation text;
+begin
+  if tg_op = 'DELETE' then return old; end if;
+  v_row := to_jsonb(new);
+  v_network_id := nullif(v_row ->> 'network_id','')::uuid;
+  v_entity_id := coalesce(
+    nullif(v_row ->> 'id','')::uuid,
+    nullif(v_row ->> 'network_id','')::uuid
+  );
+  v_actor_id := coalesce(
+    (select auth.uid()),
+    nullif(v_row ->> 'created_by','')::uuid,
+    nullif(v_row ->> 'submitted_by','')::uuid,
+    nullif(v_row ->> 'reviewed_by','')::uuid,
+    nullif(v_row ->> 'updated_by','')::uuid,
+    nullif(v_row ->> 'user_id','')::uuid
+  );
+  if v_network_id is null or v_entity_id is null then
+    raise exception 'SYNC_EVENT_MISSING_ENTITY_CONTEXT';
+  end if;
+  if v_actor_id is null then raise exception 'SYNC_EVENT_MISSING_ACTOR'; end if;
+  v_operation := case when tg_op = 'INSERT' then 'INSERT' else 'UPDATE' end;
+
+  insert into public.sync_events(
+    network_id,entity_type,entity_id,operation,payload,actor_user_id,client_event_id
+  ) values (
+    v_network_id,tg_table_name,v_entity_id,v_operation,v_row,v_actor_id,gen_random_uuid()
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_capture_network_settings on public.network_settings;
+create trigger sync_capture_network_settings after insert or update on public.network_settings
+for each row execute function public.capture_sync_event();
+
+create or replace function public.create_financial_account(
+  p_network_id uuid,
+  p_account_key text,
+  p_account_name text,
+  p_account_type text,
+  p_owner_user_id uuid default null
+)
+returns public.financial_accounts
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network public.networks;
+  v_result public.financial_accounts;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if length(trim(coalesce(p_account_key,''))) < 2
+     or length(trim(coalesce(p_account_name,''))) < 2 then
+    raise exception 'ACCOUNT_KEY_AND_NAME_REQUIRED';
+  end if;
+  if p_account_type not in ('cashbox','bank','network_fund','personal') then
+    raise exception 'INVALID_ACCOUNT_TYPE';
+  end if;
+
+  select * into v_network from public.networks
+  where id = p_network_id and is_active;
+  if not found then raise exception 'NETWORK_NOT_ACTIVE'; end if;
+
+  if p_account_type = 'personal' and p_owner_user_id is null then
+    raise exception 'PERSONAL_ACCOUNT_OWNER_REQUIRED';
+  end if;
+  if p_owner_user_id is not null and not exists (
+    select 1 from public.network_members
+    where network_id = p_network_id and user_id = p_owner_user_id
+  ) then raise exception 'ACCOUNT_OWNER_NOT_NETWORK_MEMBER'; end if;
+
+  insert into public.financial_accounts(
+    network_id,account_key,account_name,account_type,owner_user_id,currency_code
+  ) values (
+    p_network_id,trim(p_account_key),trim(p_account_name),p_account_type,
+    p_owner_user_id,v_network.currency_code
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'FINANCIAL_ACCOUNT_CREATED',
+          'financial_account',v_result.id,
+          jsonb_build_object('account_key',v_result.account_key,'account_type',v_result.account_type));
+  return v_result;
+end;
+$$;
+
+create or replace function public.create_card_product(
+  p_network_id uuid,
+  p_name text,
+  p_denomination_minor bigint
+)
+returns public.card_products
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network public.networks;
+  v_result public.card_products;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if length(trim(coalesce(p_name,''))) < 2 then raise exception 'PRODUCT_NAME_REQUIRED'; end if;
+  if p_denomination_minor is null or p_denomination_minor <= 0 then
+    raise exception 'INVALID_DENOMINATION';
+  end if;
+
+  select * into v_network from public.networks
+  where id = p_network_id and is_active;
+  if not found then raise exception 'NETWORK_NOT_ACTIVE'; end if;
+
+  insert into public.card_products(network_id,name,denomination_minor,currency_code)
+  values (p_network_id,trim(p_name),p_denomination_minor,v_network.currency_code)
+  returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'CARD_PRODUCT_CREATED',
+          'card_product',v_result.id,
+          jsonb_build_object('denomination_minor',p_denomination_minor));
+  return v_result;
+end;
+$$;
+
+create or replace function public.create_card_batch(
+  p_network_id uuid,
+  p_product_id uuid,
+  p_batch_label text,
+  p_quantity integer,
+  p_unit_cost_minor bigint default 0
+)
+returns public.card_batches
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result public.card_batches;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if length(trim(coalesce(p_batch_label,''))) < 1 then raise exception 'BATCH_LABEL_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_BATCH_QUANTITY'; end if;
+  if p_unit_cost_minor is null or p_unit_cost_minor < 0 then raise exception 'INVALID_UNIT_COST'; end if;
+  if not exists (
+    select 1 from public.card_products
+    where id = p_product_id and network_id = p_network_id and is_active
+  ) then raise exception 'PRODUCT_NOT_AVAILABLE'; end if;
+
+  insert into public.card_batches(
+    network_id,product_id,batch_label,quantity_received,quantity_remaining,
+    unit_cost_minor,created_by
+  ) values (
+    p_network_id,p_product_id,trim(p_batch_label),p_quantity,p_quantity,
+    p_unit_cost_minor,(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'CARD_BATCH_CREATED',
+          'card_batch',v_result.id,
+          jsonb_build_object('product_id',p_product_id,'quantity',p_quantity));
+  return v_result;
+end;
+$$;
+
+create or replace function public.update_network_settings(
+  p_network_id uuid,
+  p_maintenance_fund_percent numeric
+)
+returns public.network_settings
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result public.network_settings;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_maintenance_fund_percent is null
+     or p_maintenance_fund_percent < 0 or p_maintenance_fund_percent > 100 then
+    raise exception 'INVALID_MAINTENANCE_PERCENT';
+  end if;
+
+  insert into public.network_settings(network_id,maintenance_fund_percent,updated_by,updated_at)
+  values (p_network_id,p_maintenance_fund_percent,(select auth.uid()),now())
+  on conflict (network_id) do update
+    set maintenance_fund_percent = excluded.maintenance_fund_percent,
+        updated_by = excluded.updated_by,
+        updated_at = excluded.updated_at
+  returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'NETWORK_SETTINGS_UPDATED',
+          'network_settings',p_network_id,
+          jsonb_build_object('maintenance_fund_percent',p_maintenance_fund_percent));
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.capture_sync_event() from public, anon, authenticated;
+revoke execute on function public.create_financial_account(uuid,text,text,text,uuid) from public, anon;
+revoke execute on function public.create_card_product(uuid,text,bigint) from public, anon;
+revoke execute on function public.create_card_batch(uuid,uuid,text,integer,bigint) from public, anon;
+revoke execute on function public.update_network_settings(uuid,numeric) from public, anon;
+grant execute on function public.create_financial_account(uuid,text,text,text,uuid) to authenticated;
+grant execute on function public.create_card_product(uuid,text,bigint) to authenticated;
+grant execute on function public.create_card_batch(uuid,uuid,text,integer,bigint) to authenticated;
+grant execute on function public.update_network_settings(uuid,numeric) to authenticated;
+
+commit;
+
+-- ===== 012_store_inventory_sync_identity.sql =====
+-- LIVE NET: give store inventory rows a stable sync identity.
+-- The business key remains (store_id, product_id); this UUID is for event identity.
+-- Apply after migrations 001-011 in the NEW Supabase project only.
+begin;
+
+alter table public.store_card_inventory
+  add column id uuid not null default gen_random_uuid();
+
+alter table public.store_card_inventory
+  add constraint store_card_inventory_id_uq unique (id);
+
+commit;
+
+-- ===== 013_first_admin_bootstrap.sql =====
+-- LIVE NET: safe one-time first-network and first-administrator bootstrap.
+-- The first authenticated account can claim setup exactly once; concurrent claims serialize.
+-- Apply after migrations 001-012 in the NEW, EMPTY Supabase project only.
+begin;
+
+create or replace function public.bootstrap_first_network(
+  p_network_name text,
+  p_currency_code text,
+  p_timezone text default 'Asia/Riyadh'
+)
+returns public.networks
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := (select auth.uid());
+  v_network public.networks;
+  v_currency text := upper(trim(coalesce(p_currency_code,'')));
+  v_timezone text := trim(coalesce(p_timezone,''));
+begin
+  if v_user_id is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if length(trim(coalesce(p_network_name,''))) < 2 then
+    raise exception 'NETWORK_NAME_REQUIRED';
+  end if;
+  if v_currency !~ '^[A-Z]{3}$' then
+    raise exception 'VALID_THREE_LETTER_CURRENCY_REQUIRED';
+  end if;
+  if v_timezone = '' or not exists (
+    select 1 from pg_catalog.pg_timezone_names where name = v_timezone
+  ) then
+    raise exception 'INVALID_TIMEZONE';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('livenet:first-network-bootstrap'));
+
+  if exists (select 1 from public.networks) then
+    raise exception 'NETWORK_ALREADY_INITIALIZED';
+  end if;
+
+  if not exists (select 1 from public.user_profiles where user_id = v_user_id) then
+    raise exception 'USER_PROFILE_NOT_READY';
+  end if;
+
+  insert into public.networks(name,currency_code,timezone)
+  values (trim(p_network_name),v_currency,v_timezone)
+  returning * into v_network;
+
+  insert into public.network_members(network_id,user_id,member_role)
+  values (v_network.id,v_user_id,'admin');
+
+  update public.user_profiles
+  set role = 'admin', is_active = true, updated_at = now()
+  where user_id = v_user_id;
+
+  insert into public.network_settings(network_id,maintenance_fund_percent,updated_by)
+  values (v_network.id,0,v_user_id);
+
+  -- Create the two network-owned base accounts only. Personal accounts are
+  -- intentionally created later after their respective owners are selected.
+  insert into public.financial_accounts(
+    network_id,account_key,account_name,account_type,owner_user_id,currency_code
+  ) values
+    (v_network.id,'MAIN_CASHBOX','الصندوق الرئيسي','cashbox',null,v_currency),
+    (v_network.id,'MAINTENANCE_FUND','صندوق الصيانة والتطوير','network_fund',null,v_currency);
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (
+    v_network.id,v_user_id,'FIRST_NETWORK_BOOTSTRAPPED','network',v_network.id,
+    jsonb_build_object('currency_code',v_currency,'timezone',v_timezone)
+  );
+
+  return v_network;
+end;
+$$;
+
+revoke execute on function public.bootstrap_first_network(text,text,text) from public, anon;
+grant execute on function public.bootstrap_first_network(text,text,text) to authenticated;
+
+commit;
+
+-- ===== 014_store_management_rpcs.sql =====
+-- LIVE NET: idempotent administrator store creation and archival RPCs.
+-- Local UUIDs are preserved so offline outbox replay can safely retry.
+-- Apply after migrations 001-013 in the NEW Supabase project only.
+begin;
+
+create or replace function public.create_network_store(
+  p_network_id uuid,
+  p_store_id uuid,
+  p_name text,
+  p_contact_name text default '',
+  p_phone text default ''
+)
+returns public.stores
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result public.stores;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+  if p_store_id is null then raise exception 'STORE_ID_REQUIRED'; end if;
+  if length(trim(coalesce(p_name,''))) < 2 then raise exception 'STORE_NAME_REQUIRED'; end if;
+
+  select * into v_result from public.stores
+  where id = p_store_id and network_id = p_network_id;
+  if found then return v_result; end if;
+
+  insert into public.stores(
+    id,network_id,name,contact_name,phone,created_by
+  ) values (
+    p_store_id,p_network_id,trim(p_name),trim(coalesce(p_contact_name,'')),
+    trim(coalesce(p_phone,'')),(select auth.uid())
+  ) returning * into v_result;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'STORE_CREATED','store',v_result.id,
+          jsonb_build_object('name',v_result.name));
+  return v_result;
+end;
+$$;
+
+create or replace function public.archive_network_store(
+  p_network_id uuid,
+  p_store_id uuid
+)
+returns public.stores
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result public.stores;
+begin
+  if (select auth.uid()) is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if not public.is_network_admin(p_network_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  -- Make retries idempotent: only the first archive transition writes an audit row.
+  update public.stores
+  set is_active = false, archived_at = coalesce(archived_at,now())
+  where id = p_store_id and network_id = p_network_id
+    and (is_active or archived_at is null)
+  returning * into v_result;
+
+  if not found then
+    select * into v_result from public.stores
+    where id = p_store_id and network_id = p_network_id;
+    if not found then raise exception 'STORE_NOT_FOUND'; end if;
+    return v_result;
+  end if;
+
+  insert into public.audit_log(network_id,actor_user_id,action,entity_type,entity_id,details)
+  values (p_network_id,(select auth.uid()),'STORE_ARCHIVED','store',v_result.id,'{}'::jsonb);
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.create_network_store(uuid,uuid,text,text,text) from public, anon;
+revoke execute on function public.archive_network_store(uuid,uuid) from public, anon;
+grant execute on function public.create_network_store(uuid,uuid,text,text,text) to authenticated;
+grant execute on function public.archive_network_store(uuid,uuid) to authenticated;
+
+commit;
+
+-- ===== 015_idempotent_store_order_submission.sql =====
+-- LIVE NET migration 015: idempotent store-order submission.
+-- Apply after migrations 001-014 on the NEW Supabase project only.
+begin;
+
+alter table public.orders
+  add column if not exists client_request_id uuid;
+
+create unique index if not exists orders_network_client_request_uidx
+  on public.orders(network_id, client_request_id)
+  where client_request_id is not null;
+
+create or replace function public.submit_store_order_idempotent(
+  p_store_id uuid,
+  p_client_request_id uuid,
+  p_item_description text,
+  p_quantity integer,
+  p_total_minor bigint default 0
+)
+returns public.orders
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_id uuid;
+  v_result public.orders;
+  v_user_id uuid := (select auth.uid());
+begin
+  if v_user_id is null then raise exception 'AUTHENTICATION_REQUIRED'; end if;
+  if p_client_request_id is null then raise exception 'CLIENT_REQUEST_ID_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'INVALID_QUANTITY'; end if;
+  if p_total_minor is null or p_total_minor < 0 then raise exception 'INVALID_TOTAL'; end if;
+  if length(trim(coalesce(p_item_description,''))) < 1 then
+    raise exception 'ITEM_DESCRIPTION_REQUIRED';
+  end if;
+
+  select s.network_id into v_network_id
+  from public.stores s
+  where s.id = p_store_id and s.is_active and s.archived_at is null;
+
+  if v_network_id is null then raise exception 'STORE_NOT_AVAILABLE'; end if;
+  if not public.is_store_member(p_store_id) then raise exception 'NOT_AUTHORIZED'; end if;
+
+  insert into public.orders(
+    network_id, store_id, created_by, item_description, quantity,
+    total_minor, client_request_id
+  ) values (
+    v_network_id, p_store_id, v_user_id, trim(p_item_description),
+    p_quantity, p_total_minor, p_client_request_id
+  )
+  on conflict (network_id, client_request_id)
+    where client_request_id is not null
+  do nothing
+  returning * into v_result;
+
+  if not found then
+    select * into v_result
+    from public.orders
+    where network_id = v_network_id
+      and client_request_id = p_client_request_id
+    for update;
+
+    if not found then raise exception 'ORDER_RETRY_LOOKUP_FAILED'; end if;
+
+    if v_result.store_id <> p_store_id
+       or v_result.created_by <> v_user_id
+       or v_result.item_description <> trim(p_item_description)
+       or v_result.quantity <> p_quantity
+       or v_result.total_minor <> p_total_minor then
+      raise exception 'CLIENT_REQUEST_ID_CONFLICT';
+    end if;
+
+    return v_result;
+  end if;
+
+  insert into public.audit_log(
+    network_id, actor_user_id, action, entity_type, entity_id, details
+  ) values (
+    v_network_id, v_user_id, 'ORDER_SUBMITTED', 'order', v_result.id,
+    jsonb_build_object(
+      'quantity', p_quantity,
+      'total_minor', p_total_minor,
+      'client_request_id', p_client_request_id
+    )
+  );
+
+  return v_result;
+end;
+$$;
+
+revoke all on function public.submit_store_order_idempotent(uuid,uuid,text,integer,bigint)
+  from public, anon;
+grant execute on function public.submit_store_order_idempotent(uuid,uuid,text,integer,bigint)
+  to authenticated;
+
+commit;
+
+-- ===== 016_store_network_discovery.sql =====
+-- LIVE NET migration 016: authenticated discovery of active networks.
+-- Allows pending accounts to submit a store application without granting table-wide network reads.
+begin;
+
+create or replace function public.list_active_networks()
+returns table(network_id uuid, network_name text, currency_code text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select n.id, n.name, n.currency_code
+  from public.networks n
+  where n.is_active
+  order by n.name, n.created_at;
+$$;
+
+revoke all on function public.list_active_networks() from public, anon;
+grant execute on function public.list_active_networks() to authenticated;
+
+commit;
