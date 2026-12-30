@@ -979,6 +979,7 @@ declare
   v_amount numeric(18,2);
   v_tx_id uuid;
   v_existing uuid;
+  v_source_balance numeric(18,2);
 begin
   if auth.uid() is null or not public.live_net_is_admin(p_network_id) then raise exception 'Network administrator permission required'; end if;
   if p_profit_base is null or p_profit_base <= 0 then raise exception 'Profit base must be positive'; end if;
@@ -1002,6 +1003,8 @@ begin
     end if;
     return v_existing;
   end if;
+  select coalesce(sum(debit_amount-credit_amount),0) into v_source_balance from public.financial_postings where network_id=p_network_id and account_id=p_source_account_id;
+  if v_source_balance < v_amount then raise exception 'Insufficient balance in the source account for maintenance allocation'; end if;
   insert into public.financial_transactions(network_id, transaction_type, description, reference, idempotency_key, created_by)
     values (p_network_id, 'maintenance_allocation', 'Allocation to maintenance and development fund',
       coalesce(p_period_start::text || ' - ' || p_period_end::text, 'Profit allocation'), 'maintenance:' || md5(p_idempotency_key), auth.uid())
@@ -1687,10 +1690,12 @@ create table if not exists public.store_payment_submissions (
   idempotency_key text not null,
   created_by uuid not null references public.profiles(id),
   reviewed_by uuid references public.profiles(id), reviewed_at timestamptz, review_note text,
-  financial_account_id uuid references public.financial_accounts(id),
-  financial_transaction_id uuid references public.financial_transactions(id),
+  financial_account_id uuid,
+  financial_transaction_id uuid,
   created_at timestamptz not null default now(),
   foreign key(store_id,network_id) references public.stores(id,network_id),
+  foreign key(financial_account_id,network_id) references public.financial_accounts(id,network_id),
+  foreign key(financial_transaction_id,network_id) references public.financial_transactions(id,network_id),
   unique(network_id,idempotency_key)
 );
 create index if not exists store_payment_submissions_network_idx on public.store_payment_submissions(network_id,status,created_at desc);
