@@ -1,5 +1,5 @@
 -- LIVE NET fresh-start schema smoke checks.
--- Run only after applying 001 through 008 in numeric order.
+-- Run only after applying 001 through 009 in numeric order.
 -- This script is read-only and creates no business or sample records.
 do $$
 declare
@@ -9,7 +9,7 @@ declare
     'financial_accounts','financial_transactions','financial_postings',
     'inventory_items','stock_movements','card_products','card_batches',
     'card_inventory_movements','card_sales','payment_receipts',
-    'registered_devices','sync_events','maintenance_allocations'
+    'registered_devices','sync_events','maintenance_allocations','store_access_requests','store_orders'
   ];
 begin
   foreach v_table in array v_tables loop
@@ -36,14 +36,20 @@ begin
   if to_regprocedure('public.live_net_revoke_device(uuid,uuid)') is null then
     raise exception 'Missing device revocation RPC';
   end if;
-  if to_regprocedure('public.live_net_create_store(uuid,text)') is null
+  if to_regprocedure('public.live_net_create_store(uuid,uuid,text,text,text)') is null
      or to_regprocedure('public.live_net_create_inventory_item(uuid,text,text,text)') is null
      or to_regprocedure('public.live_net_create_card_product(uuid,text,numeric,integer)') is null
      or to_regprocedure('public.live_net_create_personal_account(uuid,uuid,text)') is null
      or to_regprocedure('public.live_net_add_network_member(uuid,uuid,text)') is null
      or to_regprocedure('public.live_net_add_store_member(uuid,uuid,uuid,text)') is null
      or to_regprocedure('public.live_net_update_network_settings(uuid,numeric,numeric,numeric,jsonb)') is null
-     or to_regprocedure('public.live_net_write_audit_event(uuid,text,text,text,jsonb)') is null then
+     or to_regprocedure('public.live_net_write_audit_event(uuid,text,text,text,jsonb)') is null
+     or to_regprocedure('public.live_net_list_joinable_networks()') is null
+     or to_regprocedure('public.live_net_submit_store_access_request(uuid,text,text,text)') is null
+     or to_regprocedure('public.live_net_review_store_access_request(uuid,boolean,text)') is null
+     or to_regprocedure('public.live_net_submit_store_order(uuid,text,text,integer,numeric)') is null
+     or to_regprocedure('public.live_net_review_store_order(uuid,boolean,text)') is null
+     or to_regprocedure('public.live_net_set_network_member_status(uuid,uuid,text)') is null then
     raise exception 'One or more management RPCs are missing';
   end if;
   raise notice 'LIVE NET schema smoke checks passed.';
