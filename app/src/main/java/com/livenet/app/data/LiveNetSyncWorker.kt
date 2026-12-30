@@ -61,6 +61,33 @@ class LiveNetSyncWorker(
                             rejectionReason = payload.optString("rejection_reason")
                         )
                     }
+                    change.entityType == "financial_entry" && change.operation == "INSERT" -> {
+                        // Use the server RPC's idempotency key so a retry after a lost
+                        // response cannot create the same financial transaction twice.
+                        val entryType = when (payload.getString("entry_type")) {
+                            "INCOME" -> "income"
+                            "EXPENSE" -> "expense"
+                            "PERSONAL_CONTRIBUTION" -> "contribution"
+                            "PERSONAL_WITHDRAWAL" -> "withdrawal"
+                            else -> null
+                        }
+                        if (entryType == null) {
+                            database.recordSyncFailure(
+                                change.id,
+                                "نوع القيد يحتاج إلى مسار مزامنة مخصص: ${payload.optString("entry_type")}"
+                            )
+                            activeChange = null
+                            continue
+                        }
+                        api.postFinancialEntry(
+                            session = session,
+                            accountId = payload.getString("account_key"),
+                            entryType = entryType,
+                            amountMinor = payload.getLong("amount_minor"),
+                            description = payload.optString("description"),
+                            clientEntryId = change.entityId
+                        )
+                    }
                     else -> {
                         // Keep unsupported entries for a later worker version, but do not
                         // let one finance/application item block supported store/order sync.
