@@ -35,6 +35,7 @@ begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   select network_id into v_network_id from public.stores where id=p_store_id and status='active';
   if v_network_id is null then raise exception 'Active store not found'; end if;
+  if not public.live_net_is_member(v_network_id) then raise exception 'Active network membership required'; end if;
   if not exists(select 1 from public.store_memberships where store_id=p_store_id and user_id=auth.uid() and status='active' and role in ('manager','operator')) then raise exception 'Store membership required'; end if;
   if p_receipt_number is null or length(trim(p_receipt_number))<2 or p_amount is null or p_amount<=0 then raise exception 'Invalid receipt details'; end if;
   if p_payment_method not in ('CASH','BANK_TRANSFER') then raise exception 'Unsupported payment method'; end if;
