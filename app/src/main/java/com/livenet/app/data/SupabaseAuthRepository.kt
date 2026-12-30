@@ -222,7 +222,18 @@ class SupabaseAuthRepository(context: Context) {
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("تعذر التحقق من صلاحيات الحساب (HTTP ${response.code})")
+                val details = runCatching {
+                    val error = JSONObject(raw)
+                    error.optString("message").ifBlank {
+                        error.optString("details").ifBlank { error.optString("hint") }
+                    }
+                }.getOrNull().orEmpty()
+                val endpoint = path.substringBefore("?").substringAfterLast("/")
+                val safeDetails = details.take(180)
+                throw IllegalStateException(
+                    if (safeDetails.isBlank()) "تعذر تحميل بيانات الحساب من $endpoint (HTTP ${response.code})"
+                    else "تعذر تحميل بيانات الحساب من $endpoint (HTTP ${response.code}): $safeDetails"
+                )
             }
             return org.json.JSONArray(raw)
         }
