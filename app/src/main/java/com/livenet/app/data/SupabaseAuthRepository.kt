@@ -800,14 +800,37 @@ class SupabaseAuthRepository(context: Context) {
 
     suspend fun signUp(email: String, password: String, fullName: String): LiveNetSession? = withContext(Dispatchers.IO) {
         require(email.isNotBlank() && password.length >= 8) { "أدخل بريداً صحيحاً وكلمة مرور من 8 أحرف على الأقل" }
+        val redirect = java.net.URLEncoder.encode("livenet://auth/callback", "UTF-8")
         val result = post(
-            "auth/v1/signup",
+            "auth/v1/signup?redirect_to=$redirect",
             JSONObject().put("email", email.trim())
                 .put("password", password)
                 .put("data", JSONObject().put("full_name", fullName.trim()))
         )
         if (!result.has("access_token") || !result.has("refresh_token")) return@withContext null
         parseSession(result).also { sessions.save(it) }
+    }
+
+    suspend fun completeEmailConfirmation(uri: android.net.Uri): LiveNetSession = withContext(Dispatchers.IO) {
+        val fragment = uri.fragment.orEmpty().split("&").mapNotNull { part ->
+            val pieces = part.split("=", limit = 2)
+            if (pieces.size == 2) java.net.URLDecoder.decode(pieces[0], "UTF-8") to java.net.URLDecoder.decode(pieces[1], "UTF-8") else null
+        }.toMap()
+        val error = fragment["error_description"] ?: fragment["error"]
+        if (!error.isNullOrBlank()) throw IllegalStateException(error.replace("+", " "))
+        val accessToken = fragment["access_token"] ?: throw IllegalStateException("رابط التأكيد غير مكتمل. أعد فتح أحدث رسالة تأكيد.")
+        val refreshToken = fragment["refresh_token"] ?: throw IllegalStateException("لم يصل رمز الجلسة من رابط التأكيد.")
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/user")
+            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Authorization", "Bearer " + accessToken)
+            .get().build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("تعذر تأكيد البريد (HTTP ${response.code})")
+            val user = JSONObject(raw)
+            LiveNetSession(accessToken, refreshToken, user.getString("id"), user.optString("email")).also { sessions.save(it) }
+        }
     }
 
     suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
