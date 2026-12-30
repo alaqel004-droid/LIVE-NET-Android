@@ -124,10 +124,15 @@ class LiveNetLocalDatabase(context: Context) :
                 values.put("network_id", networkId)
                 val changed = db.update("stores", values, "id=? AND (network_id=? OR network_id IS NULL)", arrayOf(storeId, networkId))
                 if (changed == 0) {
-                    values.put("id", storeId)
-                    values.put("network_id", networkId)
-                    values.put("created_at", now)
-                    db.insertOrThrow("stores", null, values)
+                    val idAlreadyBelongsToAnotherNetwork = db.rawQuery(
+                        "SELECT 1 FROM stores WHERE id=? LIMIT 1", arrayOf(storeId)
+                    ).use { it.moveToFirst() }
+                    if (!idAlreadyBelongsToAnotherNetwork) {
+                        values.put("id", storeId)
+                        values.put("network_id", networkId)
+                        values.put("created_at", now)
+                        db.insertOrThrow("stores", null, values)
+                    }
                 }
             }
         }
