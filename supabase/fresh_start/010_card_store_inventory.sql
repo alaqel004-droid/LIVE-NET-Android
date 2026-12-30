@@ -140,17 +140,24 @@ end; $ln_account_entry$;
 create or replace function public.live_net_post_account_transfer(
   p_source_account_id uuid,p_destination_account_id uuid,p_amount numeric,p_description text,p_idempotency_key text
 ) returns uuid language plpgsql security definer set search_path = '' as $ln_account_transfer$
-declare v_network_id uuid;v_source_network uuid;v_destination_network uuid;
+declare v_network_id uuid;v_source_network uuid;v_destination_network uuid;v_source_type text;v_destination_type text;
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
-  select network_id into v_source_network from public.financial_accounts where id=p_source_account_id and is_active;
-  select network_id into v_destination_network from public.financial_accounts where id=p_destination_account_id and is_active;
+  select network_id,account_type into v_source_network,v_source_type from public.financial_accounts where id=p_source_account_id and is_active;
+  select network_id,account_type into v_destination_network,v_destination_type from public.financial_accounts where id=p_destination_account_id and is_active;
   if v_source_network is null or v_destination_network is null or v_source_network<>v_destination_network then raise exception 'Both active accounts must belong to the same network'; end if;
   v_network_id:=v_source_network;
   if not public.live_net_is_member(v_network_id) then raise exception 'Active network membership required'; end if;
   if p_source_account_id=p_destination_account_id or p_amount is null or p_amount<=0 then raise exception 'Invalid transfer details'; end if;
   return public.live_net_post_financial_transaction(v_network_id,'transfer',p_description,p_idempotency_key,
-    jsonb_build_array(jsonb_build_object('account_id',p_destination_account_id,'debit',p_amount,'credit',0),jsonb_build_object('account_id',p_source_account_id,'debit',0,'credit',p_amount)),null,now());
+    jsonb_build_array(
+      jsonb_build_object('account_id',p_destination_account_id,
+        'debit',case when v_destination_type in ('income','personal') then 0 else p_amount end,
+        'credit',case when v_destination_type in ('income','personal') then p_amount else 0 end),
+      jsonb_build_object('account_id',p_source_account_id,
+        'debit',case when v_source_type in ('income','personal') then p_amount else 0 end,
+        'credit',case when v_source_type in ('income','personal') then 0 else p_amount end)
+    ),null,now());
 end; $ln_account_transfer$;
 
 create or replace function public.live_net_reverse_financial_transaction(p_transaction_id uuid,p_reason text)
