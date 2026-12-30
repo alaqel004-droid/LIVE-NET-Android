@@ -661,7 +661,7 @@ class SupabaseAuthRepository(context: Context) {
                     "adjustment" -> if(debit>0) "ADJUSTMENT_OUT" else "ADJUSTMENT_IN"
                     else -> null
                 } ?: continue
-                val amount=if(type in listOf("INCOME","PERSONAL_CONTRIBUTION","OPENING_BALANCE","TRANSFER_IN","MAINTENANCE_ALLOCATION","ADJUSTMENT_IN")) credit-debit else debit-credit
+                val amount=kotlin.math.abs(debit-credit)
                 add(LiveNetFinancialEntry(row.getString("transaction_id"),row.getString("account_id"),type,
                     kotlin.math.round(kotlin.math.abs(amount)*100).toLong(),tx.optString("description"),tx.optString("occurred_at")))
             }
