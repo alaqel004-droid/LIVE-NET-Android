@@ -78,7 +78,7 @@ begin
   end if;
   insert into public.financial_transactions(network_id, transaction_type, description, reference, idempotency_key, created_by)
     values (p_network_id, 'maintenance_allocation', 'Allocation to maintenance and development fund',
-      coalesce(p_period_start::text || ' - ' || p_period_end::text, 'Profit allocation'), 'maintenance:' || p_idempotency_key, auth.uid())
+      coalesce(p_period_start::text || ' - ' || p_period_end::text, 'Profit allocation'), 'maintenance:' || md5(p_idempotency_key), auth.uid())
     returning id into v_tx_id;
   insert into public.financial_postings(network_id, transaction_id, account_id, debit_amount, credit_amount)
     values (p_network_id, v_tx_id, p_source_account_id, v_amount, 0),
