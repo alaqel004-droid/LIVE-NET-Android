@@ -425,10 +425,6 @@ class SupabaseAuthRepository(context: Context) {
 
     suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
-        val applicationRows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id", session.accessToken)
-        val storeApplicants = buildSet {
-            for (i in 0 until applicationRows.length()) add(applicationRows.getJSONObject(i).optString("applicant_user_id"))
-        }
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
