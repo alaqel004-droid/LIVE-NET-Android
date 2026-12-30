@@ -87,4 +87,30 @@ grant execute on function public.live_net_publish_sync_event(uuid,uuid,text,text
 grant execute on function public.live_net_sync_events_since(uuid,bigint,integer) to authenticated;
 grant select on public.registered_devices, public.sync_events to authenticated;
 
+create or replace function public.live_net_revoke_device(p_network_id uuid, p_device_id uuid)
+returns void language plpgsql security definer set search_path = '' as $
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if not public.live_net_is_admin(p_network_id) and not exists (
+    select 1 from public.registered_devices d where d.id = p_device_id
+      and d.network_id = p_network_id and d.user_id = auth.uid()
+  ) then raise exception 'Not authorized to revoke this device'; end if;
+  update public.registered_devices set status = 'revoked'
+    where id = p_device_id and network_id = p_network_id and status = 'active';
+end; $;
+revoke all on function public.live_net_revoke_device(uuid,uuid) from public, anon;
+grant execute on function public.live_net_revoke_device(uuid,uuid) to authenticated;
+
+-- Enable Postgres Changes for the sync feed when the standard Supabase publication exists.
+do $
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (
+       select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'sync_events'
+     ) then
+    execute 'alter publication supabase_realtime add table public.sync_events';
+  end if;
+end $;
+
 commit;
