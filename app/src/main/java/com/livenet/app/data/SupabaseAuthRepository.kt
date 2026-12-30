@@ -900,7 +900,8 @@ class SupabaseAuthRepository(context: Context) {
         require(email.isNotBlank() && email.contains("@")) { "أدخل عنوان البريد الإلكتروني الصحيح أولاً" }
         post("auth/v1/resend", JSONObject()
             .put("type", "signup")
-            .put("email", email.trim()))
+            .put("email", email.trim())
+            .put("options", JSONObject().put("emailRedirectTo", "livenet://auth/callback")))
     }
 
     suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
