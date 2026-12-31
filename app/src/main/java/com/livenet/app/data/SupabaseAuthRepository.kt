@@ -332,6 +332,10 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_approve", approved)
         .put("p_review_note", if (approved) JSONObject.NULL else reviewNote.trim()))
 
+    suspend fun submitNetworkAdminRequest(session: LiveNetSession, networkId: String) =
+        callRpc("live_net_submit_network_admin_request", session, JSONObject()
+            .put("p_network_id", networkId))
+
     suspend fun submitStoreApplication(
         session: LiveNetSession,
         networkId: String,
