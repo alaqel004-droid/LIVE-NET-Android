@@ -119,7 +119,7 @@ class LiveNetRealtimeClient(
             "financial_postings", "inventory_items", "stock_movements", "card_products",
             "card_batches", "card_inventory_movements", "card_sales", "payment_receipts",
             "maintenance_allocations", "sync_events", "store_access_requests", "store_orders",
-            "card_store_movements", "store_payment_submissions"
+            "card_store_movements", "store_payment_submissions", "registered_devices"
         )
         val changes = JSONArray()
         tables.forEach { table ->
