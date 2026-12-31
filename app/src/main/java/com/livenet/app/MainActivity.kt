@@ -1163,8 +1163,8 @@ private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.liv
             scope.launch {
                 runCatching {
                     val csv = buildString {
-                        append("\\uFEFF")
-                        fun cell(value: String): String = "\\"" + value.replace("\\"", "\\"\\"") + "\\""
+                        append('\uFEFF')
+                        fun cell(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
                         appendLine(listOf("LIVE NET", "تقرير مالي ومبيعات", "من", currentFrom, "إلى", currentTo).joinToString(",") { cell(it) })
                         appendLine()
                         appendLine(listOf("الملخص المالي", "القيمة").joinToString(",") { cell(it) })
