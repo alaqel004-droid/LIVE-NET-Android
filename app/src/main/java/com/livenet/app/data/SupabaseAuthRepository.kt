@@ -228,16 +228,17 @@ class SupabaseAuthRepository(context: Context) {
      * an older immutable session. Prefer the latest encrypted access token so
      * foreground API calls do not reuse a stale token after worker refresh.
      */
-    private fun currentAccessToken(fallback: String): String {
-        val stored = sessions.read()
+    private fun currentAccessToken(fallback: String, expectedUserId: String): String {
+        // Never borrow a token from a different account after a user switch.
+        val stored = sessions.read()?.takeIf { it.userId == expectedUserId }
         return stored?.accessToken?.takeIf { it.isNotBlank() } ?: fallback
     }
 
-    private fun get(path: String, token: String): org.json.JSONArray {
+    private fun get(path: String, token: String, expectedUserId: String): org.json.JSONArray {
         val request = Request.Builder()
             .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/" + path)
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Authorization", "Bearer " + currentAccessToken(token))
+            .addHeader("Authorization", "Bearer " + currentAccessToken(token, expectedUserId))
             .get().build()
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -283,7 +284,7 @@ class SupabaseAuthRepository(context: Context) {
         val request = Request.Builder()
             .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/live_net_list_joinable_networks")
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Authorization", "Bearer " + currentAccessToken(session.accessToken))
+            .addHeader("Authorization", "Bearer " + currentAccessToken(session.accessToken, session.userId))
             .addHeader("Content-Type", "application/json")
             .post(JSONObject().toString().toRequestBody(jsonType))
             .build()
@@ -322,7 +323,7 @@ class SupabaseAuthRepository(context: Context) {
     ): List<LiveNetStoreApplication> = withContext(Dispatchers.IO) {
         val rows = get(
             "rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.asc",
-            session.accessToken
+            session.accessToken, session.userId
         )
         buildList {
             for (i in 0 until rows.length()) {
@@ -361,16 +362,16 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun fetchFinancialSummary(
         session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String
     ): LiveNetFinancialSummary = withContext(Dispatchers.IO) {
-        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken, session.userId)
         val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
-        val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_type,balance",session.accessToken)
+        val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_type,balance",session.accessToken, session.userId)
         var total=0.0; var maintenance=0.0
         for(i in 0 until balances.length()){
             val row=balances.getJSONObject(i);val type=row.optString("account_type");val value=row.optDouble("balance")
             if(type in listOf("network","operational","maintenance","personal")) total+=value
             if(type=="maintenance") maintenance+=value
         }
-        val postings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=debit_amount,credit_amount,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type,occurred_at)&financial_transactions.occurred_at=gte.$periodStart&financial_transactions.occurred_at=lte.$periodEnd",session.accessToken)
+        val postings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=debit_amount,credit_amount,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type,occurred_at)&financial_transactions.occurred_at=gte.$periodStart&financial_transactions.occurred_at=lte.$periodEnd",session.accessToken, session.userId)
         var income=0.0;var expense=0.0
         for(i in 0 until postings.length()){
             val row=postings.getJSONObject(i);val accountType=row.optJSONObject("financial_accounts")?.optString("account_type").orEmpty()
@@ -385,7 +386,7 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchMaintenanceAllocations(session: LiveNetSession, networkId: String): List<LiveNetMaintenanceAllocation> = withContext(Dispatchers.IO) {
-        val rows=get("rest/v1/maintenance_allocations?network_id=eq.$networkId&select=id,period_start,period_end,profit_base,allocation_percent,allocated_amount,created_at&order=created_at.desc&limit=24",session.accessToken)
+        val rows=get("rest/v1/maintenance_allocations?network_id=eq.$networkId&select=id,period_start,period_end,profit_base,allocation_percent,allocated_amount,created_at&order=created_at.desc&limit=24",session.accessToken, session.userId)
         buildList {
             for(i in 0 until rows.length()){
                 val row=rows.getJSONObject(i)
@@ -399,7 +400,7 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun allocateMaintenanceProfit(session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String) {
         val summary=fetchFinancialSummary(session,networkId,periodStart,periodEnd)
         require(summary.netProfitMinor>0) { "لا يوجد ربح موجب لتخصيص نسبة الصيانة" }
-        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_type",session.accessToken)
+        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_type",session.accessToken, session.userId)
         var sourceId:String?=null;var maintenanceId:String?=null
         for(i in 0 until accounts.length()){
             val row=accounts.getJSONObject(i)
@@ -417,12 +418,12 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
-        val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_allocation_percent",session.accessToken)
+        val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_allocation_percent",session.accessToken, session.userId)
         if(rows.length()==0) null else LiveNetNetworkSettings(if(rows.getJSONObject(0).isNull("maintenance_allocation_percent")) "" else rows.getJSONObject(0).optString("maintenance_allocation_percent"))
     }
 
     suspend fun updateMaintenanceFundPercent(session: LiveNetSession, networkId: String, percent: String) {
-        val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=personal_account_split_a,personal_account_split_b,settings",session.accessToken)
+        val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=personal_account_split_a,personal_account_split_b,settings",session.accessToken, session.userId)
         val current=if(rows.length()>0) rows.getJSONObject(0) else JSONObject()
         callRpc("live_net_update_network_settings",session,JSONObject()
             .put("p_network_id",networkId).put("p_maintenance_percent",percent.toBigDecimal())
@@ -438,7 +439,7 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_idempotency_key","opening:"+accountId))
 
     suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
+        val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken, session.userId)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
@@ -451,7 +452,7 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/network_memberships?network_id=eq.$networkId&status=eq.active&select=user_id,role,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
+        val rows = get("rest/v1/network_memberships?network_id=eq.$networkId&status=eq.active&select=user_id,role,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken, session.userId)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
@@ -477,7 +478,7 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun fetchNetworkMembers(session: LiveNetSession, networkId: String): List<LiveNetNetworkMember> = withContext(Dispatchers.IO) {
         val rows = get(
             "rest/v1/network_memberships?network_id=eq.$networkId&status=eq.active&select=user_id,role,profiles(display_name)&order=created_at.asc",
-            session.accessToken
+            session.accessToken, session.userId
         )
         buildList {
             for (i in 0 until rows.length()) {
@@ -505,8 +506,8 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
 
     suspend fun fetchNetworkCardProducts(session: LiveNetSession, networkId: String): List<LiveNetCardProduct> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active&order=created_at.asc", session.accessToken)
-        val networks = get("rest/v1/networks?id=eq.$networkId&select=currency_code", session.accessToken)
+        val rows = get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active&order=created_at.asc", session.accessToken, session.userId)
+        val networks = get("rest/v1/networks?id=eq.$networkId&select=currency_code", session.accessToken, session.userId)
         val currency = if (networks.length() > 0) networks.getJSONObject(0).optString("currency_code").ifBlank { "SAR" } else "SAR"
         buildList {
             for (i in 0 until rows.length()) {
@@ -518,8 +519,8 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchNetworkCardBatches(session: LiveNetSession, networkId: String): List<LiveNetCardBatch> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/card_batches?network_id=eq.$networkId&select=id,product_id,batch_code,received_quantity,unit_cost,received_at&order=received_at.desc", session.accessToken)
-        val balances = get("rest/v1/card_batch_balances?network_id=eq.$networkId&select=batch_id,quantity_on_hand", session.accessToken)
+        val rows = get("rest/v1/card_batches?network_id=eq.$networkId&select=id,product_id,batch_code,received_quantity,unit_cost,received_at&order=received_at.desc", session.accessToken, session.userId)
+        val balances = get("rest/v1/card_batch_balances?network_id=eq.$networkId&select=batch_id,quantity_on_hand", session.accessToken, session.userId)
         val byBatch = buildMap { for (i in 0 until balances.length()) { val b=balances.getJSONObject(i); put(b.getString("batch_id"), b.optInt("quantity_on_hand")) } }
         buildList {
             for (i in 0 until rows.length()) {
@@ -532,8 +533,8 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchNetworkCardSales(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetCardSale> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/card_sales?network_id=eq.$networkId&select=id,quantity,unit_price,total_amount,sold_at,stores(name),card_products(name)&order=sold_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken)
-        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val rows = get("rest/v1/card_sales?network_id=eq.$networkId&select=id,quantity,unit_price,total_amount,sold_at,stores(name),card_products(name)&order=sold_at.desc&limit=${limit.coerceIn(1,200)}", session.accessToken, session.userId)
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken, session.userId)
         val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
             for(i in 0 until rows.length()){
@@ -547,13 +548,13 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchStoreCardStock(session: LiveNetSession, storeId: String): List<LiveNetStoreCardStock> = withContext(Dispatchers.IO) {
-        val stores=get("rest/v1/stores?id=eq.$storeId&select=network_id",session.accessToken)
+        val stores=get("rest/v1/stores?id=eq.$storeId&select=network_id",session.accessToken, session.userId)
         if(stores.length()==0) return@withContext emptyList()
         val networkId=stores.getJSONObject(0).getString("network_id")
-        val balances=get("rest/v1/card_store_balances?store_id=eq.$storeId&select=product_id,quantity_available",session.accessToken)
-        val products=get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active",session.accessToken)
+        val balances=get("rest/v1/card_store_balances?store_id=eq.$storeId&select=product_id,quantity_available",session.accessToken, session.userId)
+        val products=get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active",session.accessToken, session.userId)
         val productMap=buildMap { for(i in 0 until products.length()){val p=products.getJSONObject(i);put(p.getString("id"),p)} }
-        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken, session.userId)
         val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
             for(i in 0 until balances.length()){
@@ -565,10 +566,10 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchStorePaymentReceipts(session: LiveNetSession, storeId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
-        val rows=get("rest/v1/store_payment_submissions?store_id=eq.$storeId&select=id,receipt_number,amount,payment_method,status,note,transfer_reference,created_at,store_id,stores(name)&order=created_at.desc",session.accessToken)
-        val storeRows=get("rest/v1/stores?id=eq.$storeId&select=network_id",session.accessToken)
+        val rows=get("rest/v1/store_payment_submissions?store_id=eq.$storeId&select=id,receipt_number,amount,payment_method,status,note,transfer_reference,created_at,store_id,stores(name)&order=created_at.desc",session.accessToken, session.userId)
+        val storeRows=get("rest/v1/stores?id=eq.$storeId&select=network_id",session.accessToken, session.userId)
         val networkId=if(storeRows.length()>0) storeRows.getJSONObject(0).optString("network_id") else ""
-        val networks=if(networkId.isNotBlank()) get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken) else org.json.JSONArray()
+        val networks=if(networkId.isNotBlank()) get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken, session.userId) else org.json.JSONArray()
         val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList { for(i in 0 until rows.length()){val row=rows.getJSONObject(i)
             add(LiveNetPaymentReceipt(row.getString("id"),row.optString("receipt_number"),kotlin.math.round(row.optDouble("amount")*100).toLong(),
@@ -578,8 +579,8 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchNetworkPaymentReceipts(session: LiveNetSession, networkId: String): List<LiveNetPaymentReceipt> = withContext(Dispatchers.IO) {
-        val rows=get("rest/v1/store_payment_submissions?network_id=eq.$networkId&select=id,store_id,receipt_number,amount,payment_method,status,note,transfer_reference,created_at,stores(name)&order=created_at.desc",session.accessToken)
-        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val rows=get("rest/v1/store_payment_submissions?network_id=eq.$networkId&select=id,store_id,receipt_number,amount,payment_method,status,note,transfer_reference,created_at,stores(name)&order=created_at.desc",session.accessToken, session.userId)
+        val networks=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken, session.userId)
         val currency=if(networks.length()>0) networks.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList { for(i in 0 until rows.length()){val row=rows.getJSONObject(i)
             add(LiveNetPaymentReceipt(row.getString("id"),row.optString("receipt_number"),kotlin.math.round(row.optDouble("amount")*100).toLong(),
@@ -628,12 +629,12 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_idempotency_key", clientSaleId))
 
     suspend fun fetchFinancialAccounts(session: LiveNetSession, networkId: String): List<LiveNetFinancialAccount> = withContext(Dispatchers.IO) {
-        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,name,account_type,is_active&order=created_at.asc",session.accessToken)
-        val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance",session.accessToken)
-        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken)
+        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,name,account_type,is_active&order=created_at.asc",session.accessToken, session.userId)
+        val balances=get("rest/v1/financial_account_balances?network_id=eq.$networkId&select=account_id,balance",session.accessToken, session.userId)
+        val openings=get("rest/v1/financial_postings?network_id=eq.$networkId&select=account_id,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type)&financial_transactions.transaction_type=eq.opening_balance",session.accessToken, session.userId)
         val balanceMap=buildMap { for(i in 0 until balances.length()){val row=balances.getJSONObject(i);put(row.getString("account_id"),kotlin.math.round(row.optDouble("balance")*100).toLong())} }
         val opened=buildSet { for(i in 0 until openings.length()){val row=openings.getJSONObject(i);if(row.optJSONObject("financial_accounts")?.optString("account_type")!="network") add(row.getString("account_id"))} }
-        val network=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken)
+        val network=get("rest/v1/networks?id=eq.$networkId&select=currency_code",session.accessToken, session.userId)
         val currency=if(network.length()>0) network.getJSONObject(0).optString("currency_code").ifBlank{"SAR"} else "SAR"
         buildList {
             for(i in 0 until accounts.length()){
@@ -645,7 +646,7 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun fetchFinancialEntries(session: LiveNetSession, networkId: String, limit: Int = 100): List<LiveNetFinancialEntry> = withContext(Dispatchers.IO) {
-        val rows=get("rest/v1/financial_postings?network_id=eq.$networkId&select=transaction_id,account_id,debit_amount,credit_amount,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type,description,occurred_at)&order=created_at.desc&limit=${(limit.coerceIn(1,200))*4}",session.accessToken)
+        val rows=get("rest/v1/financial_postings?network_id=eq.$networkId&select=transaction_id,account_id,debit_amount,credit_amount,financial_accounts!financial_postings_account_id_fkey(account_type),financial_transactions!inner(transaction_type,description,occurred_at)&order=created_at.desc&limit=${(limit.coerceIn(1,200))*4}",session.accessToken, session.userId)
         buildList {
             for(i in 0 until rows.length()){
                 val row=rows.getJSONObject(i);val tx=row.optJSONObject("financial_transactions")?:continue
@@ -698,7 +699,7 @@ class SupabaseAuthRepository(context: Context) {
     ): List<LiveNetStore> = withContext(Dispatchers.IO) {
         val rows = get(
             "rest/v1/stores?network_id=eq.$networkId&select=id,name,contact_name,phone,status&order=name.asc",
-            session.accessToken
+            session.accessToken, session.userId
         )
         buildList {
             for (i in 0 until rows.length()) {
@@ -720,7 +721,7 @@ class SupabaseAuthRepository(context: Context) {
     ): List<LiveNetOrder> = withContext(Dispatchers.IO) {
         val rows = get(
             "rest/v1/store_orders?store_id=eq.$storeId&select=id,store_id,item_description,quantity,total_amount,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
-            session.accessToken
+            session.accessToken, session.userId
         )
         buildList {
             for (i in 0 until rows.length()) {
@@ -746,7 +747,7 @@ class SupabaseAuthRepository(context: Context) {
     ): List<LiveNetOrder> = withContext(Dispatchers.IO) {
         val rows = get(
             "rest/v1/store_orders?network_id=eq.$networkId&select=id,store_id,item_description,quantity,total_amount,status,created_at,rejection_reason,stores(name)&order=created_at.desc",
-            session.accessToken
+            session.accessToken, session.userId
         )
         buildList {
             for (i in 0 until rows.length()) {
