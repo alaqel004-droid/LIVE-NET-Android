@@ -12,7 +12,7 @@ import java.util.UUID
  * are recorded as reversal entries. Pending cloud writes remain in sync_outbox.
  */
 class LiveNetLocalDatabase(context: Context) :
-    SQLiteOpenHelper(context, "livenet_local.db", null, 2) {
+    SQLiteOpenHelper(context, "livenet_local.db", null, 5) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -51,8 +51,10 @@ class LiveNetLocalDatabase(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Additive migrations only. Never drop user data.
-        if (oldVersion < 2) createFinancialImmutabilityTriggers(db)
+        // Version 5 restores forward-only compatibility with installations that
+        // already reached schema version 4. Keep this migration additive and
+        // idempotent: never drop, recreate, or clear user data.
+        createFinancialImmutabilityTriggers(db)
     }
 
     private fun createFinancialImmutabilityTriggers(db: SQLiteDatabase) {
@@ -198,6 +200,7 @@ class LiveNetLocalDatabase(context: Context) :
         }
         return rows
     }
+
     /** Approval or rejection is an explicit administrator action. */
     fun reviewOrder(orderId: String, approved: Boolean, reviewerId: String, reason: String = "", now: Long): Boolean {
         require(reviewerId.isNotBlank())
