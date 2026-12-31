@@ -1031,6 +1031,7 @@ private fun DeviceManagementPage(
         }
     }
     LaunchedEffect(networkId) { refresh() }
+    LiveNetRealtimeRefresh(networkId) { refresh() }
 
     Column(modifier.fillMaxSize().background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
