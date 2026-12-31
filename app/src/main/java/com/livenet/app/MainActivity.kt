@@ -1281,66 +1281,12 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                 }
             }
             when (page) {
-                "stores" -> {
-                    item { ModuleRow("طلبات البقالات", "مراجعة الطلبات واعتمادها أو رفضها", Icons.Default.ReceiptLong) { back("orders") } }
-                    item { ModuleRow("مبيعات الكروت", "إدارة البيع والتسليم للبقالات", Icons.Default.PointOfSale) { back("cards") } }
-                }
                 "more" -> {
-                    item { ModuleRow("الأجهزة والشبكة", "متابعة الأجهزة وحالة الاتصال", Icons.Default.Router) { back("devices") } }
-                    item { ModuleRow("التقارير والتحليلات", "المؤشرات والرسوم البيانية", Icons.Default.Analytics) { back("reports") } }
-                    item { ModuleRow("الإعدادات", "إعدادات التطبيق والهوية", Icons.Default.Settings) { back("settings") } }
+                    item { ModuleRow("الأجهزة والشبكة", "متابعة الأجهزة المسجلة وحالة السجل", Icons.Default.Router) { back("devices") } }
+                    item { ModuleRow("التقارير والتحليلات", "الملخص المالي ومبيعات الكروت", Icons.Default.Analytics) { back("reports") } }
+                    item { ModuleRow("الإعدادات", "إعدادات الشبكة والمزامنة والصلاحيات", Icons.Default.Settings) { back("settings") } }
                 }
-                "cards" -> {
-                    item { DataSummaryRow("إجمالي الكروت المباعة", "—", "بعد تسجيل عمليات البيع", Icons.Default.Sell) }
-                    item { DataSummaryRow("قيمة المبيعات", "—", "لا توجد حركات مالية مسجلة", Icons.Default.Payments) }
-                    item { SectionTitle("إدارة المبيعات", "عمليات البيع والتسليم للبقالات") }
-                    item { ModuleRow("سجل المبيعات", "عرض عمليات البيع والفواتير", Icons.Default.Receipt) { } }
-                    item { ModuleRow("تسليم كروت لبقالة", "تسجيل الكميات المسلّمة وربطها بالبقالة", Icons.Default.LocalShipping) { } }
-                    item { EmptyState("لا توجد مبيعات حتى الآن", "ستظهر عمليات البيع الفعلية بعد تفعيل التسجيل.") }
-                }
-                "orders" -> {
-                    item { DataSummaryRow("طلبات بانتظار المراجعة", "—", "من الطلبات الواردة", Icons.Default.PendingActions) }
-                    item { SectionTitle("متابعة الطلبات", "كل طلب يحتاج اعتماد الإدارة") }
-                    item { ModuleRow("الطلبات الجديدة", "مراجعة التفاصيل قبل الموافقة أو الرفض", Icons.Default.MarkEmailUnread) { } }
-                    item { ModuleRow("الطلبات المعتمدة", "الطلبات التي تمت الموافقة عليها", Icons.Default.TaskAlt) { } }
-                    item { ModuleRow("الطلبات المرفوضة", "سجل الطلبات التي تم رفضها", Icons.Default.Block) { } }
-                    item { EmptyState("لا توجد طلبات معروضة", "ستظهر الطلبات عند ربط حسابات البقالات.") }
-                }
-                "finance" -> {
-                    item { DataSummaryRow("إجمالي الأرصدة", "—", "تُعرض بعد إدخال الأرصدة الفعلية", Icons.Default.AccountBalance) }
-                    item { SectionTitle("الحسابات المالية", "فصل واضح بين الأرصدة والحركات") }
-                    item { ModuleRow("الصندوق الرئيسي", "الإيرادات والمصروفات والحركة النقدية", Icons.Default.AccountBalanceWallet) { } }
-                    item { ModuleRow("حساب تطوير وصيانة الشبكة", "مخصص للصيانة والتطوير", Icons.Default.BuildCircle) { } }
-                    item { ModuleRow("الحسابات الشخصية", "المساهمات والسحوبات والمستحقات", Icons.Default.PeopleAlt) { } }
-                    item { ModuleRow("سندات القبض والتحويل", "توثيق التحصيلات ووسائل الدفع", Icons.Default.ReceiptLong) { } }
-                    item { EmptyState("لا توجد حركات مالية مسجلة", "لن تظهر أرصدة أو أرباح افتراضية.") }
-                }
-                "devices" -> {
-                    item { DataSummaryRow("الأجهزة المسجلة", "—", "بانتظار ربط بيانات الأجهزة", Icons.Default.Router) }
-                    item { SectionTitle("مراقبة الشبكة", "حالة الأجهزة والاتصال") }
-                    item { ModuleRow("قائمة الأجهزة", "الأجهزة المرتبطة بالشبكة", Icons.Default.Devices) { } }
-                    item { ModuleRow("حالة الاتصال", "مؤشرات الاتصال وآخر تحديث", Icons.Default.Wifi) { } }
-                    item { EmptyState("لم يتم ربط بيانات الأجهزة", "ستظهر الحالة الفعلية بعد إعداد مصدر بيانات الشبكة.") }
-                }
-                "reports" -> {
-                    item { DataSummaryRow("ملخص الفترة", "—", "لا توجد بيانات كافية للتقرير", Icons.Default.Analytics) }
-                    item { SectionTitle("التقارير", "تقارير مبنية على الحركات الفعلية") }
-                    item { ModuleRow("تقرير المبيعات", "مبيعات الكروت حسب الفترة والبقالة", Icons.Default.InsertChart) { } }
-                    item { ModuleRow("التقرير المالي", "الإيرادات والمصروفات وصافي الحركة", Icons.Default.Assessment) { } }
-                    item { ModuleRow("تقرير الأرصدة", "أرصدة البقالات والحسابات", Icons.Default.Summarize) { } }
-                    item { EmptyState("التقارير غير متاحة بعد", "ستُنشأ تلقائياً عند توفر بيانات تشغيلية فعلية.") }
-                }
-                "settings" -> {
-                    item { SectionTitle("إعدادات النظام", "خيارات التحكم والتهيئة") }
-                    item { ModuleRow("هوية التطبيق", "الاسم والشعار والمظهر", Icons.Default.Palette) { } }
-                    item { ModuleRow("المستخدمون والصلاحيات", "اعتماد المستخدمين وتحديد الأدوار", Icons.Default.AdminPanelSettings) { back("users") } }
-                    item { ModuleRow("الأمان والأجهزة", "قفل التطبيق وسجل الدخول", Icons.Default.Security) { } }
-                    item { ModuleRow("المزامنة والنسخ الاحتياطي", "حالة الاتصال ومزامنة البيانات", Icons.Default.CloudSync) { } }
-                    item { SectionTitle("الحساب والأمان", "إدارة جلسة الدخول على هذا الجهاز") }
-                    item { ModuleRow("تسجيل الخروج", "إنهاء جلسة هذا الهاتف والعودة إلى شاشة الدخول", Icons.Default.Logout) { showSignOutConfirmation = true } }
-                    item { Text("تسجيل الخروج من هذا الهاتف لا يحذف بيانات الشبكة ولا يسجل الخروج من الأجهزة الأخرى.", color = TextSoft, fontSize = 10.sp) }
-                }
-                else -> item { EmptyState("القسم قيد الإعداد", "لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.") }
+                else -> item { EmptyState("القسم غير معروف", "ارجع إلى القائمة الرئيسية واختر أحد الأقسام المتاحة.") }
             }
         }
     }
