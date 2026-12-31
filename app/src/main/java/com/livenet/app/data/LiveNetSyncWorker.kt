@@ -20,8 +20,13 @@ class LiveNetSyncWorker(
         var activeChange: LiveNetLocalDatabase.PendingChange? = null
 
         return try {
-            val changes = database.readPendingChanges(networkId, 50)
-            for (change in changes) {
+            // Drain all supported pending rows, not just the first 50. Unsupported
+            // rows are retained and excluded from subsequent batches in this run.
+            val deferredChangeIds = mutableSetOf<String>()
+            while (true) {
+                val changes = database.readPendingChanges(networkId, 50, deferredChangeIds)
+                if (changes.isEmpty()) break
+                for (change in changes) {
                 activeChange = change
                 val payload = JSONObject(change.payload)
                 when {
@@ -85,11 +90,13 @@ class LiveNetSyncWorker(
                                 change.id,
                                 "نوع القيد يحتاج إلى مسار مزامنة مخصص: ${payload.optString("entry_type")}"
                             )
+                            deferredChangeIds.add(change.id)
                             activeChange = null
                             continue
                         }
                         if (!LiveNetSyncPolicy.isValidFinancialEntryPayload(entryType, accountId, amountMinor, change.entityId)) {
                             database.recordSyncFailure(change.id, "بيانات القيد المالي غير مكتملة أو غير صالحة")
+                            deferredChangeIds.add(change.id)
                             activeChange = null
                             continue
                         }
@@ -109,12 +116,14 @@ class LiveNetSyncWorker(
                             change.id,
                             "بانتظار دعم هذا النوع من المزامنة: ${change.entityType}/${change.operation}"
                         )
+                        deferredChangeIds.add(change.id)
                         activeChange = null
                         continue
                     }
                 }
                 database.acknowledgeSync(change.id)
                 activeChange = null
+                }
             }
             Result.success()
         } catch (error: Exception) {
