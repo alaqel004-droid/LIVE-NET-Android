@@ -303,28 +303,36 @@ class LiveNetLocalDatabase(context: Context) :
 
     data class PendingChange(
         val id: String, val entityType: String, val entityId: String,
-        val operation: String, val payload: String, val attempts: Int
+        val operation: String, val payload: String, val attempts: Int,
+        val createdAt: Long
     )
 
+    /** Read a stable chronological page so deferred rows cannot starve later work. */
     fun readPendingChanges(
         networkId: String,
         limit: Int = 50,
-        excludedIds: Set<String> = emptySet()
+        afterCreatedAt: Long? = null,
+        afterId: String? = null
     ): List<PendingChange> {
         require(networkId.isNotBlank())
         require(limit in 1..500)
-        val exclusionSql = if (excludedIds.isEmpty()) "" else
-            " AND id NOT IN (${excludedIds.joinToString(",") { "?" }})"
-        val args = arrayOf(networkId) + excludedIds.toTypedArray() + limit.toString()
+        require((afterCreatedAt == null) == (afterId == null))
+        val cursorSql = if (afterCreatedAt == null) "" else
+            " AND (created_at>? OR (created_at=? AND id>?))"
+        val args = if (afterCreatedAt == null) {
+            arrayOf(networkId, limit.toString())
+        } else {
+            arrayOf(networkId, afterCreatedAt.toString(), afterCreatedAt.toString(), afterId!!, limit.toString())
+        }
         val changes = mutableListOf<PendingChange>()
         readableDatabase.rawQuery(
-            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox WHERE network_id=?$exclusionSql ORDER BY attempts, created_at, id LIMIT ?",
+            "SELECT id, entity_type, entity_id, operation, payload, attempts, created_at FROM sync_outbox WHERE network_id=?$cursorSql ORDER BY created_at, id LIMIT ?",
             args
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 changes += PendingChange(
                     cursor.getString(0), cursor.getString(1), cursor.getString(2),
-                    cursor.getString(3), cursor.getString(4), cursor.getInt(5)
+                    cursor.getString(3), cursor.getString(4), cursor.getInt(5), cursor.getLong(6)
                 )
             }
         }
