@@ -954,18 +954,20 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
-        val session = sessions.read()
-        if (session != null) {
-            runCatching {
-                val request = Request.Builder()
-                    .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout")
-                    .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-                    .addHeader("Authorization", "Bearer " + session.accessToken)
-                    .post(ByteArray(0).toRequestBody(null)).build()
-                client.newCall(request).execute().use { }
+        sessionRefreshMutex.withLock {
+            val session = sessions.read()
+            if (session != null) {
+                runCatching {
+                    val request = Request.Builder()
+                        .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout")
+                        .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                        .addHeader("Authorization", "Bearer " + session.accessToken)
+                        .post(ByteArray(0).toRequestBody(null)).build()
+                    client.newCall(request).execute().use { }
+                }
             }
+            sessions.clear()
         }
-        sessions.clear()
     }
 
     private fun post(path: String, body: JSONObject): JSONObject {
