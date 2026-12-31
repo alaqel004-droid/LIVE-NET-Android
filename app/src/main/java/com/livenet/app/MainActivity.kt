@@ -988,6 +988,85 @@ private fun SyncPanel() {
 }
 
 @Composable
+private fun DeviceManagementPage(
+    modifier: Modifier,
+    session: com.livenet.app.data.LiveNetSession,
+    networkId: String,
+    onBack: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var devices by remember { mutableStateOf<List<com.livenet.app.data.LiveNetRegisteredDevice>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            runCatching { api.fetchRegisteredDevices(session, networkId) }
+                .onSuccess { devices = it; error = null }
+                .onFailure { error = it.message ?: "تعذر تحميل الأجهزة المسجلة" }
+            loading = false
+        }
+    }
+    LaunchedEffect(networkId) { refresh() }
+
+    Column(modifier.fillMaxSize().background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Column(Modifier.weight(1f)) {
+                Text("الأجهزة والشبكة", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                Text("الأجهزة المسجلة في قاعدة LIVE NET", color = TextSoft, fontSize = 10.sp)
+            }
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        when {
+            loading && devices.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
+            error != null -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(error!!, color = Color(0xFFFFA3A3), fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { refresh() }) { Text("إعادة المحاولة") }
+                }
+            }
+            devices.isEmpty() -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                EmptyState("لا توجد أجهزة مسجلة", "لم يتم تسجيل أجهزة في سجل الشبكة حتى الآن. لن نعرض أجهزة افتراضية.")
+            }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                item {
+                    Text("عدد الأجهزة المسجلة: ${devices.size}", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                items(devices.size) { index ->
+                    val device = devices[index]
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Devices, null, tint = Cyan)
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(device.label, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(device.platform, color = TextSoft, fontSize = 10.sp)
+                            Text(if (device.lastSeenAt.isBlank()) "لم يسجل وقت اتصال" else "آخر اتصال: ${device.lastSeenAt}", color = TextSoft, fontSize = 9.sp)
+                        }
+                        Text(when (device.status.lowercase()) {
+                            "active", "online" -> "نشط"
+                            "revoked", "blocked" -> "موقوف"
+                            "inactive" -> "غير نشط"
+                            else -> "غير محدد"
+                        }, color = when (device.status.lowercase()) {
+                            "active", "online" -> Green
+                            "revoked", "blocked" -> Color(0xFFFF9B9B)
+                            else -> Gold
+                        }, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, timezone: String, onSignOut: () -> Unit, back: (String) -> Unit) {
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     val title = when (page) {
@@ -1015,6 +1094,10 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
     }
     if (page == "cards") {
         CardManagementPage(modifier, back, session, networkId, currencyCode)
+        return
+    }
+    if (page == "devices") {
+        DeviceManagementPage(modifier, session, networkId) { back("more") }
         return
     }
     if (page == "users") {
