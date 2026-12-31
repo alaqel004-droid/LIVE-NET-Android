@@ -2794,13 +2794,24 @@ private fun StorePortalPage(
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String, session: com.livenet.app.data.LiveNetSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
-    var stores by remember { mutableStateOf(database.listActiveStores()) }
+    var localDatabaseError by remember { mutableStateOf<String?>(null) }
+    var stores by remember {
+        mutableStateOf(runCatching { database.listActiveStores() }.getOrElse {
+            localDatabaseError = it.message ?: "تعذر فتح قاعدة بيانات البقالات المحلية"
+            emptyList()
+        })
+    }
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var contactName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingCount by remember { mutableIntStateOf(database.pendingSyncCount()) }
+    var pendingCount by remember {
+        mutableIntStateOf(runCatching { database.pendingSyncCount() }.getOrElse {
+            localDatabaseError = it.message ?: "تعذر قراءة عمليات المزامنة المحلية"
+            0
+        })
+    }
     var cloudLoading by remember { mutableStateOf(true) }
     var applications by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreApplication>>(emptyList()) }
     var reviewingId by remember { mutableStateOf<String?>(null) }
@@ -2819,8 +2830,12 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                         database.upsertStoreFromServer(store.id, store.name, store.contactName, store.phone, store.archived, System.currentTimeMillis())
                     }
                     stores = database.listActiveStores()
+                    localDatabaseError = null
                 }
-                .onFailure { error = it.message ?: "تعذر تحديث البقالات من الخادم" }
+                .onFailure {
+                    error = it.message ?: "تعذر تحديث البقالات من الخادم"
+                    localDatabaseError = it.message ?: "تعذر الوصول إلى قاعدة بيانات البقالات المحلية"
+                }
             runCatching { api.fetchNetworkStoreApplications(session, networkId) }
                 .onSuccess { applications = it }
                 .onFailure { applicationError = it.message ?: "تعذر تحميل طلبات الانضمام" }
@@ -2844,6 +2859,18 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     Spacer(Modifier.height(8.dp))
                     Text("البقالات المسجلة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text("قاعدة بيانات محلية موحدة مع سجل انتظار المزامنة", color = TextSoft, fontSize = 11.sp)
+                }
+            }
+            localDatabaseError?.let { message ->
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF4A252B)).padding(12.dp)
+                    ) {
+                        Text("تنبيه قاعدة البيانات المحلية", color = Color(0xFFFFC2C2), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(message, color = Color(0xFFFFDADA), fontSize = 10.sp)
+                        Text("لم يتم حذف أي بيانات. أعد المحاولة بعد التحقق من حالة التخزين.", color = TextSoft, fontSize = 9.sp)
+                    }
                 }
             }
             item {
