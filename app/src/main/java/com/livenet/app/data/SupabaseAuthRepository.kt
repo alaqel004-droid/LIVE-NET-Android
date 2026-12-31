@@ -432,6 +432,24 @@ class SupabaseAuthRepository(context: Context) {
         }
     }
 
+    suspend fun registerDevice(session: LiveNetSession, networkId: String, label: String, platform: String, fingerprint: String): String {
+        val result = callRpc("live_net_register_device", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_device_label", label.trim().take(120))
+            .put("p_platform", platform)
+            .put("p_device_fingerprint", fingerprint))
+        val id = result.optString("value").ifBlank { result.optString("live_net_register_device") }
+        require(id.isNotBlank()) { "لم يُرجع الخادم معرّف الجهاز المسجل" }
+        return id
+    }
+
+    suspend fun revokeRegisteredDevice(session: LiveNetSession, networkId: String, deviceId: String) {
+        require(networkId.isNotBlank() && deviceId.isNotBlank())
+        callRpc("live_net_revoke_device", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_device_id", deviceId))
+    }
+
     suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
         val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_allocation_percent",session.accessToken)
         if(rows.length()==0) null else LiveNetNetworkSettings(if(rows.getJSONObject(0).isNull("maintenance_allocation_percent")) "" else rows.getJSONObject(0).optString("maintenance_allocation_percent"))
