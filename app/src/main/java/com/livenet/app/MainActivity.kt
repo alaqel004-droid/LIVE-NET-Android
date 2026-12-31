@@ -1017,6 +1017,9 @@ private fun DeviceManagementPage(
     var devices by remember { mutableStateOf<List<com.livenet.app.data.LiveNetRegisteredDevice>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var revokeDevice by remember { mutableStateOf<com.livenet.app.data.LiveNetRegisteredDevice?>(null) }
+    var revokingId by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -1066,20 +1069,44 @@ private fun DeviceManagementPage(
                             Text(device.platform, color = TextSoft, fontSize = 10.sp)
                             Text(if (device.lastSeenAt.isBlank()) "لم يسجل وقت اتصال" else "آخر اتصال: ${device.lastSeenAt}", color = TextSoft, fontSize = 9.sp)
                         }
-                        Text(when (device.status.lowercase()) {
-                            "active", "online" -> "نشط"
-                            "revoked", "blocked" -> "موقوف"
-                            "inactive" -> "غير نشط"
-                            else -> "غير محدد"
-                        }, color = when (device.status.lowercase()) {
-                            "active", "online" -> Green
-                            "revoked", "blocked" -> Color(0xFFFF9B9B)
-                            else -> Gold
-                        }, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(if (device.status.equals("active", true)) "نشط" else "موقوف",
+                                color = if (device.status.equals("active", true)) Green else Color(0xFFFF9B9B),
+                                fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            if (device.status.equals("active", true)) {
+                                TextButton(onClick = { revokeDevice = device }, enabled = revokingId == null) {
+                                    Text(if (revokingId == device.id) "جارٍ..." else "إيقاف", color = Color(0xFFFF9B9B), fontSize = 9.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+    if (notice != null) {
+        Text(notice ?: "", color = Green, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 14.dp))
+    }
+    if (revokeDevice != null) {
+        val selected = revokeDevice!!
+        AlertDialog(
+            onDismissRequest = { if (revokingId == null) revokeDevice = null },
+            containerColor = SurfaceDark,
+            title = { Text("إيقاف الجهاز", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = { Text("سيتم إيقاف تسجيل هذا الجهاز في الشبكة. هل تريد المتابعة؟", color = TextSoft, fontSize = 12.sp) },
+            confirmButton = {
+                TextButton(enabled = revokingId == null, onClick = {
+                    revokingId = selected.id
+                    scope.launch {
+                        runCatching { api.revokeRegisteredDevice(session, networkId, selected.id) }
+                            .onSuccess { notice = "تم إيقاف الجهاز."; revokeDevice = null; refresh() }
+                            .onFailure { error = it.message ?: "تعذر إيقاف الجهاز" }
+                        revokingId = null
+                    }
+                }) { Text(if (revokingId == selected.id) "جارٍ الإيقاف..." else "تأكيد الإيقاف", color = Color(0xFFFF9B9B)) }
+            },
+            dismissButton = { TextButton(onClick = { revokeDevice = null }) { Text("إلغاء", color = Cyan) } }
+        )
     }
 }
 
