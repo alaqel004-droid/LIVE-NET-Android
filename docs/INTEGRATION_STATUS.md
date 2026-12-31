@@ -8,7 +8,7 @@
 - The live store/order RPC signatures were checked against the Android repository methods.
 - The local SQLite database uses additive upgrades. Version 4 adds network scoping to stores, orders, financial entries, and offline outbox records without dropping existing tables or rows. Cached store lists and local order queries are filtered to the active network; creating an order also verifies that its store belongs to that network.
 - Offline store, order, and supported financial-entry writes are queued with their network ID. The worker reads only the active network's queue. Unsupported financial transfer/reversal shapes remain queued rather than being silently discarded.
-- Financial entry retry requests use a stable idempotency key. Pending outbox items are ordered by attempt count so an unsupported item does not permanently starve newer supported operations.
+- Financial entry retry requests use a stable idempotency key. The worker drains the network-scoped outbox in stable chronological pages of 50, advancing past deferred/unsupported rows without deleting them or starving later supported operations.
 - Foreground Supabase Realtime subscriptions are limited to the active network and use the server's RLS-protected publication.
 
 ## Automated Android validation
