@@ -938,7 +938,7 @@ class SupabaseAuthRepository(context: Context) {
         if (session != null) {
             runCatching {
                 val request = Request.Builder()
-                    .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout")
+                    .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout?scope=local")
                     .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
                     .addHeader("Authorization", "Bearer " + session.accessToken)
                     .post(ByteArray(0).toRequestBody(null)).build()
