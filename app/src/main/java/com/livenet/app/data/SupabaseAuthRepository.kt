@@ -390,12 +390,13 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun allocateMaintenanceProfit(session: LiveNetSession, networkId: String, periodStart: String, periodEnd: String) {
         val summary=fetchFinancialSummary(session,networkId,periodStart,periodEnd)
         require(summary.netProfitMinor>0) { "لا يوجد ربح موجب لتخصيص نسبة الصيانة" }
-        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&select=id,account_type",session.accessToken)
+        val accounts=get("rest/v1/financial_accounts?network_id=eq.$networkId&is_active=eq.true&select=id,account_type,is_active&order=created_at.asc",session.accessToken)
         var sourceId:String?=null;var maintenanceId:String?=null
         for(i in 0 until accounts.length()){
             val row=accounts.getJSONObject(i)
             when(row.optString("account_type")){
                 "network" -> if(sourceId==null) sourceId=row.getString("id")
+                "operational" -> if(sourceId==null) sourceId=row.getString("id")
                 "maintenance" -> if(maintenanceId==null) maintenanceId=row.getString("id")
             }
         }
