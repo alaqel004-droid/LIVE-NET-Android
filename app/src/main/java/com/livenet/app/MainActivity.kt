@@ -377,9 +377,8 @@ private fun PendingAccountScreen(
         ) {
             Header()
             Spacer(Modifier.height(20.dp))
-            Text("طلب انضمام بقالة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("اختر الشبكة أولاً، ثم حدّد نوع طلب الانضمام المناسب.", color = TextSoft, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Text("طلب الانضمام إلى الشبكة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("اختر الشبكة وحدّد نوع الحساب المطلوب.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -394,9 +393,8 @@ private fun PendingAccountScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(9.dp))
-            Spacer(Modifier.height(8.dp))
-            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، أرسل طلب صلاحية إدارية. أما طلب البقالة فله نموذج مستقل أدناه.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Text("للحساب الإداري أو التشغيلي، أرسل طلب صلاحية إدارية. وللبقالة، أكمل النموذج أدناه.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
