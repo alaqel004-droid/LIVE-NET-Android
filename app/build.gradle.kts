@@ -12,7 +12,7 @@ android {
         applicationId = "com.livenet.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = maxOf(4, System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4)
+        versionCode = maxOf(4, System.getenv("LIVENET_VERSION_CODE")?.toIntOrNull() ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4)
         versionName = "1.2.1"
         buildConfigField("String", "SUPABASE_URL", "\"https://birdirqxcoclpzsucofd.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_4t2Tusg9RLh_-N1Xti_0ag_TXmGNaOm\"")
