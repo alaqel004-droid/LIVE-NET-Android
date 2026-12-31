@@ -1150,6 +1150,53 @@ private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.liv
     var accounts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialAccount>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var exportNotice by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val currentSummary = summary
+            val currentSales = sales.toList()
+            val currentAccounts = accounts.toList()
+            val currentFrom = from
+            val currentTo = to
+            scope.launch {
+                runCatching {
+                    val csv = buildString {
+                        append("\\uFEFF")
+                        fun cell(value: String): String = "\\"" + value.replace("\\"", "\\"\\"") + "\\""
+                        appendLine(listOf("LIVE NET", "تقرير مالي ومبيعات", "من", currentFrom, "إلى", currentTo).joinToString(",") { cell(it) })
+                        appendLine()
+                        appendLine(listOf("الملخص المالي", "القيمة").joinToString(",") { cell(it) })
+                        currentSummary?.let { data ->
+                            listOf(
+                                "إجمالي الأرصدة" to data.totalBalanceMinor,
+                                "الإيرادات" to data.incomeMinor,
+                                "المصروفات" to data.expenseMinor,
+                                "صافي الربح" to data.netProfitMinor,
+                                "رصيد الصيانة والتطوير" to data.maintenanceBalanceMinor
+                            ).forEach { (label, value) -> appendLine(cell(label) + "," + cell(amount(value))) }
+                        }
+                        appendLine()
+                        appendLine(listOf("مبيعات الكروت", "البقالة", "المنتج", "الكمية", "القيمة", "التاريخ").joinToString(",") { cell(it) })
+                        currentSales.forEach { sale ->
+                            appendLine(listOf(sale.storeName, sale.productName, sale.quantity.toString(), amount(sale.totalMinor), sale.soldAt).joinToString(",") { cell(it) })
+                        }
+                        appendLine()
+                        appendLine(listOf("أرصدة الحسابات", "نوع الحساب", "الرصيد").joinToString(",") { cell(it) })
+                        currentAccounts.forEach { account ->
+                            appendLine(listOf(account.name, account.type, amount(account.balanceMinor)).joinToString(",") { cell(it) })
+                        }
+                    }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+                            ?: throw IllegalStateException("تعذر فتح ملف التصدير")
+                    }
+                }.onSuccess { exportNotice = "تم تصدير التقرير بصيغة CSV." }
+                    .onFailure { exportNotice = it.message ?: "تعذر تصدير التقرير." }
+            }
+        }
+    }
     fun amount(value: Long): String = java.math.BigDecimal.valueOf(value).movePointLeft(2).stripTrailingZeros().toPlainString() + " " + currencyCode
     fun load() {
         if (from.length != 10 || to.length != 10 || from > to) { error = "أدخل تاريخين صحيحين بصيغة YYYY-MM-DD."; return }
@@ -1183,7 +1230,13 @@ private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.liv
                 OutlinedTextField(value = from, onValueChange = { from = it }, label = { Text("من YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = to, onValueChange = { to = it }, label = { Text("إلى YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { load() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "جارٍ تحميل البيانات..." else "تحديث التقرير") }
+                OutlinedButton(
+                    onClick = { exportNotice = null; exportLauncher.launch("LIVE-NET-Report-$from-$to.csv") },
+                    enabled = !busy && summary != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(6.dp)); Text("تصدير التقرير إلى CSV") }
             } }
+            exportNotice?.let { item { Text(it, color = if (it.startsWith("تم")) Green else Color(0xFFFFA3A3), fontSize = 11.sp) } }
             if (error != null) item { Text(error ?: "", color = Color(0xFFFFA3A3), fontSize = 11.sp) }
             if (summary != null) {
                 val data = summary!!
