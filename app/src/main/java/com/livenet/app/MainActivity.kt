@@ -374,7 +374,24 @@ private fun PendingAccountScreen(
             Spacer(Modifier.height(20.dp))
             Text("طلب انضمام بقالة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، فلا ترسل طلب بقالة؛ أرسل طلب صلاحية إدارية من الزر التالي.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Text("اختر الشبكة أولاً، ثم حدّد نوع طلب الانضمام المناسب.", color = TextSoft, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${selectedNetwork.name}  •  ${selectedNetwork.currencyCode}", color = TextMain)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    networks.forEach { network ->
+                        DropdownMenuItem(
+                            text = { Text("${network.name}  •  ${network.currencyCode}") },
+                            onClick = { selectedNetwork = network; expanded = false }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(8.dp))
+            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، أرسل طلب صلاحية إدارية. أما طلب البقالة فله نموذج مستقل أدناه.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
@@ -397,20 +414,6 @@ private fun PendingAccountScreen(
             ) { Text(if (sending) "جارٍ إرسال الطلب..." else "طلب صلاحية مدير الشبكة") }
             Spacer(Modifier.height(12.dp))
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("${selectedNetwork.name}  •  ${selectedNetwork.currencyCode}", color = TextMain)
-                }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    networks.forEach { network ->
-                        DropdownMenuItem(
-                            text = { Text("${network.name}  •  ${network.currencyCode}") },
-                            onClick = { selectedNetwork = network; expanded = false }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(9.dp))
             OutlinedTextField(value = storeName, onValueChange = { storeName = it; error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم البقالة") }, singleLine = true)
             Spacer(Modifier.height(9.dp))
             OutlinedTextField(value = contactName, onValueChange = { contactName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم المسؤول (اختياري)") }, singleLine = true)
