@@ -306,13 +306,20 @@ class LiveNetLocalDatabase(context: Context) :
         val operation: String, val payload: String, val attempts: Int
     )
 
-    fun readPendingChanges(networkId: String, limit: Int = 50): List<PendingChange> {
+    fun readPendingChanges(
+        networkId: String,
+        limit: Int = 50,
+        excludedIds: Set<String> = emptySet()
+    ): List<PendingChange> {
         require(networkId.isNotBlank())
         require(limit in 1..500)
+        val exclusionSql = if (excludedIds.isEmpty()) "" else
+            " AND id NOT IN (${excludedIds.joinToString(",") { "?" }})"
+        val args = arrayOf(networkId) + excludedIds.toTypedArray() + limit.toString()
         val changes = mutableListOf<PendingChange>()
         readableDatabase.rawQuery(
-            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox WHERE network_id=? ORDER BY attempts, created_at, id LIMIT ?",
-            arrayOf(networkId, limit.toString())
+            "SELECT id, entity_type, entity_id, operation, payload, attempts FROM sync_outbox WHERE network_id=?$exclusionSql ORDER BY attempts, created_at, id LIMIT ?",
+            args
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 changes += PendingChange(
