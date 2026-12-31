@@ -967,25 +967,25 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                     item { DataSummaryRow("إجمالي الكروت المباعة", "—", "بعد تسجيل عمليات البيع", Icons.Default.Sell) }
                     item { DataSummaryRow("قيمة المبيعات", "—", "لا توجد حركات مالية مسجلة", Icons.Default.Payments) }
                     item { SectionTitle("إدارة المبيعات", "عمليات البيع والتسليم للبقالات") }
-                    item { ModuleRow("سجل المبيعات", "عرض عمليات البيع والفواتير", Icons.Default.Receipt) { } }
-                    item { ModuleRow("تسليم كروت لبقالة", "تسجيل الكميات المسلّمة وربطها بالبقالة", Icons.Default.LocalShipping) { } }
+                    item { ModuleRow("سجل المبيعات", "عرض عمليات البيع والفواتير", Icons.Default.Receipt, click = {}, enabled = false) }
+                    item { ModuleRow("تسليم كروت لبقالة", "تسجيل الكميات المسلّمة وربطها بالبقالة", Icons.Default.LocalShipping, click = {}, enabled = false) }
                     item { EmptyState("لا توجد مبيعات حتى الآن", "ستظهر عمليات البيع الفعلية بعد تفعيل التسجيل.") }
                 }
                 "orders" -> {
                     item { DataSummaryRow("طلبات بانتظار المراجعة", "—", "من الطلبات الواردة", Icons.Default.PendingActions) }
                     item { SectionTitle("متابعة الطلبات", "كل طلب يحتاج اعتماد الإدارة") }
-                    item { ModuleRow("الطلبات الجديدة", "مراجعة التفاصيل قبل الموافقة أو الرفض", Icons.Default.MarkEmailUnread) { } }
-                    item { ModuleRow("الطلبات المعتمدة", "الطلبات التي تمت الموافقة عليها", Icons.Default.TaskAlt) { } }
-                    item { ModuleRow("الطلبات المرفوضة", "سجل الطلبات التي تم رفضها", Icons.Default.Block) { } }
+                    item { ModuleRow("الطلبات الجديدة", "مراجعة التفاصيل قبل الموافقة أو الرفض", Icons.Default.MarkEmailUnread, click = {}, enabled = false) }
+                    item { ModuleRow("الطلبات المعتمدة", "الطلبات التي تمت الموافقة عليها", Icons.Default.TaskAlt, click = {}, enabled = false) }
+                    item { ModuleRow("الطلبات المرفوضة", "سجل الطلبات التي تم رفضها", Icons.Default.Block, click = {}, enabled = false) }
                     item { EmptyState("لا توجد طلبات معروضة", "ستظهر الطلبات عند ربط حسابات البقالات.") }
                 }
                 "finance" -> {
                     item { DataSummaryRow("إجمالي الأرصدة", "—", "تُعرض بعد إدخال الأرصدة الفعلية", Icons.Default.AccountBalance) }
                     item { SectionTitle("الحسابات المالية", "فصل واضح بين الأرصدة والحركات") }
-                    item { ModuleRow("الصندوق الرئيسي", "الإيرادات والمصروفات والحركة النقدية", Icons.Default.AccountBalanceWallet) { } }
-                    item { ModuleRow("حساب تطوير وصيانة الشبكة", "مخصص للصيانة والتطوير", Icons.Default.BuildCircle) { } }
-                    item { ModuleRow("الحسابات الشخصية", "المساهمات والسحوبات والمستحقات", Icons.Default.PeopleAlt) { } }
-                    item { ModuleRow("سندات القبض والتحويل", "توثيق التحصيلات ووسائل الدفع", Icons.Default.ReceiptLong) { } }
+                    item { ModuleRow("الصندوق الرئيسي", "الإيرادات والمصروفات والحركة النقدية", Icons.Default.AccountBalanceWallet, click = {}, enabled = false) }
+                    item { ModuleRow("حساب تطوير وصيانة الشبكة", "مخصص للصيانة والتطوير", Icons.Default.BuildCircle, click = {}, enabled = false) }
+                    item { ModuleRow("الحسابات الشخصية", "المساهمات والسحوبات والمستحقات", Icons.Default.PeopleAlt, click = {}, enabled = false) }
+                    item { ModuleRow("سندات القبض والتحويل", "توثيق التحصيلات ووسائل الدفع", Icons.Default.ReceiptLong, click = {}, enabled = false) }
                     item { EmptyState("لا توجد حركات مالية مسجلة", "لن تظهر أرصدة أو أرباح افتراضية.") }
                 }
                 "devices" -> {
