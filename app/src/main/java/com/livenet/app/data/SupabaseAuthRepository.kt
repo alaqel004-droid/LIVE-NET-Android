@@ -935,13 +935,23 @@ class SupabaseAuthRepository(context: Context) {
 
     suspend fun refreshSession(session: LiveNetSession): LiveNetSession = withContext(Dispatchers.IO) {
         sessionRefreshMutex.withLock {
-            // Another worker or foreground request may already have rotated the token.
-            val latest = sessions.read()?.takeIf { it.userId == session.userId } ?: session
+            // A worker may have captured an old session just before another account
+            // signs in or the current account signs out. Never restore that stale
+            // identity over the session that is now active.
+            val latest = sessions.read()
+                ?: throw IllegalStateException("انتهت الجلسة قبل تحديث رمز الدخول")
+            check(latest.userId == session.userId) {
+                "تغير الحساب النشط؛ أُلغيت مزامنة الجلسة السابقة"
+            }
             val result = post(
                 "auth/v1/token?grant_type=refresh_token",
                 JSONObject().put("refresh_token", latest.refreshToken)
             )
-            parseSession(result).also { sessions.save(it) }
+            val refreshed = parseSession(result)
+            check(refreshed.userId == latest.userId) {
+                "أعاد الخادم جلسة لمستخدم غير متوقع"
+            }
+            refreshed.also { sessions.save(it) }
         }
     }
 
