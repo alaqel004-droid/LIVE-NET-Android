@@ -79,7 +79,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     DisposableEffect(session?.accessToken, access?.networkId) {
         val activeSession = session
         val activeNetworkId = access?.networkId
-        val realtime = if (activeSession != null && !activeNetworkId.isNullOrBlank()) {
+        val realtime = if (activeSession != null && access?.isActive == true && !activeNetworkId.isNullOrBlank()) {
             com.livenet.app.data.LiveNetRealtimeClient(
                 BuildConfig.SUPABASE_URL,
                 BuildConfig.SUPABASE_PUBLISHABLE_KEY,
