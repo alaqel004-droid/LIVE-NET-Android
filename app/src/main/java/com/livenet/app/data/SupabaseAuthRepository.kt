@@ -796,7 +796,7 @@ class SupabaseAuthRepository(context: Context) {
             val request = Request.Builder()
                 .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/" + name)
                 .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-                .addHeader("Authorization", "Bearer " + currentAccessToken(session.accessToken))
+                .addHeader("Authorization", "Bearer " + currentAccessToken(session.accessToken, session.userId))
                 .addHeader("Content-Type", "application/json")
                 .post(args.toString().toRequestBody(jsonType)).build()
             client.newCall(request).execute().use { response ->
