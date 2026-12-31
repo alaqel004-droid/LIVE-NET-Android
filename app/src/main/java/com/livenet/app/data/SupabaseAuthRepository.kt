@@ -959,10 +959,15 @@ class SupabaseAuthRepository(context: Context) {
         sessionRefreshMutex.withLock {
             val old = sessions.read() ?: return@withLock null
             // A transient network/server failure must never erase the user's saved session.
+            // Bind the refreshed response to the identity that initiated restoration.
             runCatching {
                 val result = post("auth/v1/token?grant_type=refresh_token",
                     JSONObject().put("refresh_token", old.refreshToken))
-                parseSession(result).also { sessions.save(it) }
+                val restored = parseSession(result)
+                check(restored.userId == old.userId) {
+                    "أعاد الخادم جلسة لمستخدم غير متوقع"
+                }
+                restored.also { sessions.save(it) }
             }.getOrNull()
         }
     }
