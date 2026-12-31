@@ -90,6 +90,8 @@ class LiveNetSyncWorker(
                                 change.id,
                                 "نوع القيد يحتاج إلى مسار مزامنة مخصص: ${payload.optString("entry_type")}"
                             )
+                            afterCreatedAt = change.createdAt
+                            afterId = change.id
                             activeChange = null
                             continue
                         }
