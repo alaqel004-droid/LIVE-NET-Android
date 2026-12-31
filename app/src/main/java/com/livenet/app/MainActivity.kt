@@ -1162,6 +1162,9 @@ private fun NetworkSettingsPage(modifier: Modifier, session: com.livenet.app.dat
     val context = androidx.compose.ui.platform.LocalContext.current
     val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val localDb = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
+    var pendingCount by remember { mutableIntStateOf(localDb.pendingSyncCount()) }
+    DisposableEffect(localDb) { onDispose { localDb.close() } }
     var timezone by remember { mutableStateOf(currentTimezone.ifBlank { "Asia/Riyadh" }) }
     var saving by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -1196,6 +1199,15 @@ private fun NetworkSettingsPage(modifier: Modifier, session: com.livenet.app.dat
             } }
             if (notice != null) item { Text(notice ?: "", color = Green, fontSize = 11.sp) }
             if (error != null) item { Text(error ?: "", color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("المزامنة", "طابور العمليات المحلية")
+                Text(if (pendingCount == 0) "لا توجد عمليات محلية بانتظار الإرسال." else "عمليات بانتظار المزامنة: " + pendingCount, color = TextMain, fontSize = 11.sp)
+                OutlinedButton(onClick = {
+                    scheduleImmediateSync(context.applicationContext, networkId)
+                    notice = "تم طلب تشغيل المزامنة. سيُعاد إرسال العمليات عند توفر اتصال بالشبكة."
+                    pendingCount = localDb.pendingSyncCount()
+                }, modifier = Modifier.fillMaxWidth()) { Text("مزامنة الآن") }
+            } }
             item { SectionTitle("إدارة النظام", "الانتقال إلى الوظائف الإدارية") }
             item { ModuleRow("المستخدمون والصلاحيات", "اعتماد المستخدمين وإدارة أدوارهم", Icons.Default.AdminPanelSettings, onUsers) }
             item { ModuleRow("الحسابات والصناديق", "الأرصدة والحركات المالية والصيانة", Icons.Default.AccountBalanceWallet, onFinance) }
