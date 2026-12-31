@@ -97,7 +97,8 @@ data class LiveNetStoreApplication(
     val contactName: String,
     val phone: String,
     val reviewNote: String,
-    val createdAt: String
+    val createdAt: String,
+    val networkId: String = ""
 )
 
 data class LiveNetStore(
@@ -290,14 +291,14 @@ class SupabaseAuthRepository(context: Context) {
         session: LiveNetSession
     ): LiveNetStoreApplication? = withContext(Dispatchers.IO) {
         val rows = get(
-            "rest/v1/store_access_requests?applicant_user_id=eq.${session.userId}&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.desc&limit=1",
+            "rest/v1/store_access_requests?applicant_user_id=eq.${session.userId}&select=id,network_id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.desc&limit=1",
             session.accessToken
         )
         if (rows.length() == 0) null else rows.getJSONObject(0).let {
             LiveNetStoreApplication(
                 it.optString("id"), it.optString("applicant_user_id"), it.optString("status").uppercase(),
                 it.optString("store_name"), it.optString("contact_name"), it.optString("phone"),
-                it.optString("review_note"), it.optString("created_at")
+                it.optString("review_note"), it.optString("created_at"), it.optString("network_id")
             )
         }
     }
