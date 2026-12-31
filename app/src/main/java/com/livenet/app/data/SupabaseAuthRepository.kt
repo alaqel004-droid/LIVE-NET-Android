@@ -447,6 +447,20 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_settings",if(current.has("settings")&&!current.isNull("settings")) current.getJSONObject("settings") else JSONObject()))
     }
 
+    suspend fun updateNetworkTimezone(session: LiveNetSession, networkId: String, timezone: String) {
+        require(timezone.trim().isNotBlank()) { "أدخل المنطقة الزمنية" }
+        val rows = get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_allocation_percent,personal_account_split_a,personal_account_split_b,settings", session.accessToken)
+        val current = if (rows.length() > 0) rows.getJSONObject(0) else JSONObject()
+        val settings = if (current.has("settings") && !current.isNull("settings")) current.getJSONObject("settings") else JSONObject()
+        settings.put("timezone", timezone.trim())
+        callRpc("live_net_update_network_settings", session, JSONObject()
+            .put("p_network_id", networkId)
+            .put("p_maintenance_percent", if (current.isNull("maintenance_allocation_percent")) JSONObject.NULL else current.opt("maintenance_allocation_percent"))
+            .put("p_personal_split_a", if (current.isNull("personal_account_split_a")) JSONObject.NULL else current.opt("personal_account_split_a"))
+            .put("p_personal_split_b", if (current.isNull("personal_account_split_b")) JSONObject.NULL else current.opt("personal_account_split_b"))
+            .put("p_settings", settings))
+    }
+
     suspend fun recordOpeningBalance(session: LiveNetSession, accountId: String, amountMinor: Long, description: String) =
         callRpc("live_net_post_account_entry",session,JSONObject()
             .put("p_account_id",accountId).put("p_entry_type","OPENING_BALANCE")
