@@ -1461,6 +1461,14 @@ private fun UserManagementPage(
             loading = false
         }
     }
+    LaunchedEffect(database) {
+        runCatching {
+            stores = database.listActiveStores()
+            pendingCount = database.pendingSyncCount()
+        }.onFailure {
+            localDatabaseError = it.message ?: "تعذر تهيئة قاعدة بيانات البقالات المحلية"
+        }
+    }
     LaunchedEffect(networkId, session.userId) { refresh() }
     LiveNetRealtimeRefresh(networkId) { refresh() }
 
@@ -2794,24 +2802,16 @@ private fun StorePortalPage(
 private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, networkId: String, session: com.livenet.app.data.LiveNetSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember { com.livenet.app.data.LiveNetLocalDatabase(context.applicationContext) }
+    // State initializers must remain pure: writing another Compose state from
+    // inside remember during composition can invalidate the active composition.
     var localDatabaseError by remember { mutableStateOf<String?>(null) }
-    var stores by remember {
-        mutableStateOf(runCatching { database.listActiveStores() }.getOrElse {
-            localDatabaseError = it.message ?: "تعذر فتح قاعدة بيانات البقالات المحلية"
-            emptyList()
-        })
-    }
+    var stores by remember { mutableStateOf(emptyList<com.livenet.app.data.LiveNetLocalDatabase.StoreSummary>()) }
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var contactName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingCount by remember {
-        mutableIntStateOf(runCatching { database.pendingSyncCount() }.getOrElse {
-            localDatabaseError = it.message ?: "تعذر قراءة عمليات المزامنة المحلية"
-            0
-        })
-    }
+    var pendingCount by remember { mutableIntStateOf(0) }
     var cloudLoading by remember { mutableStateOf(true) }
     var applications by remember { mutableStateOf<List<com.livenet.app.data.LiveNetStoreApplication>>(emptyList()) }
     var reviewingId by remember { mutableStateOf<String?>(null) }
