@@ -7,6 +7,8 @@ import android.util.Base64
 import com.livenet.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -170,6 +172,8 @@ data class LiveNetOrder(
     val createdAt: String,
     val rejectionReason: String
 )
+
+private val sessionRefreshMutex = Mutex()
 
 class SupabaseAuthRepository(context: Context) {
     private val sessions = SecureSessionStore(context.applicationContext)
@@ -926,22 +930,26 @@ class SupabaseAuthRepository(context: Context) {
     }
 
     suspend fun refreshSession(session: LiveNetSession): LiveNetSession = withContext(Dispatchers.IO) {
-        val result = post(
-            "auth/v1/token?grant_type=refresh_token",
-            JSONObject().put("refresh_token", session.refreshToken)
-        )
-        parseSession(result).also { sessions.save(it) }
+        sessionRefreshMutex.withLock {
+            // Another worker or foreground request may already have rotated the token.
+            val latest = sessions.read()?.takeIf { it.userId == session.userId } ?: session
+            val result = post(
+                "auth/v1/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", latest.refreshToken)
+            )
+            parseSession(result).also { sessions.save(it) }
+        }
     }
 
     suspend fun restoreSession(): LiveNetSession? = withContext(Dispatchers.IO) {
-        val old = sessions.read() ?: return@withContext null
-        runCatching {
-            val result = post("auth/v1/token?grant_type=refresh_token",
-                JSONObject().put("refresh_token", old.refreshToken))
-            parseSession(result).also { sessions.save(it) }
-        }.getOrElse {
-            sessions.clear()
-            null
+        sessionRefreshMutex.withLock {
+            val old = sessions.read() ?: return@withLock null
+            // A transient network/server failure must never erase the user's saved session.
+            runCatching {
+                val result = post("auth/v1/token?grant_type=refresh_token",
+                    JSONObject().put("refresh_token", old.refreshToken))
+                parseSession(result).also { sessions.save(it) }
+            }.getOrNull()
         }
     }
 
