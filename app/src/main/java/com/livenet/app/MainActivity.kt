@@ -607,7 +607,7 @@ private fun schedulePeriodicSync(context: android.content.Context, networkId: St
         com.livenet.app.data.LiveNetSyncWorker.KEY_NETWORK_ID to networkId
     )).setConstraints(constraints).build()
     androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        com.livenet.app.data.LiveNetSyncWorker.UNIQUE_WORK_NAME,
+        com.livenet.app.data.LiveNetSyncWorker.UNIQUE_WORK_NAME + "-" + networkId,
         androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
         request
     )
@@ -622,7 +622,7 @@ private fun scheduleImmediateSync(context: android.content.Context, networkId: S
             .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
         .build()
     androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
-        com.livenet.app.data.LiveNetSyncWorker.UNIQUE_WORK_NAME + "-immediate",
+        com.livenet.app.data.LiveNetSyncWorker.UNIQUE_WORK_NAME + "-" + networkId + "-immediate",
         androidx.work.ExistingWorkPolicy.REPLACE,
         request
     )
