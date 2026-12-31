@@ -185,12 +185,12 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun loadAccess(session: LiveNetSession): LiveNetAccess = withContext(Dispatchers.IO) {
         val profiles = get(
             "rest/v1/profiles?id=eq.${session.userId}&select=id,display_name,phone",
-            session.accessToken
+            session.accessToken, session.userId
         )
         if (profiles.length() == 0) throw IllegalStateException("ملف المستخدم غير متاح في قاعدة LIVE NET الجديدة")
         val memberships = get(
             "rest/v1/network_memberships?user_id=eq.${session.userId}&status=eq.active&select=network_id,role,networks(name,currency_code,network_settings(settings))&order=created_at.asc&limit=1",
-            session.accessToken
+            session.accessToken, session.userId
         )
         val membership = if (memberships.length() > 0) memberships.getJSONObject(0) else null
         val network = membership?.optJSONObject("networks")
@@ -199,7 +199,7 @@ class SupabaseAuthRepository(context: Context) {
         val settings = networkSettings?.optJSONObject("settings")
         val storeRows = if (membership != null) get(
             "rest/v1/store_memberships?user_id=eq.${session.userId}&status=eq.active&stores.network_id=eq.${membership.optString("network_id")}&select=store_id,role,stores(network_id,name)&order=created_at.asc&limit=1",
-            session.accessToken
+            session.accessToken, session.userId
         ) else org.json.JSONArray()
         val storeMembership = if (storeRows.length() > 0) storeRows.getJSONObject(0) else null
         val store = storeMembership?.optJSONObject("stores")
@@ -306,7 +306,7 @@ class SupabaseAuthRepository(context: Context) {
     ): LiveNetStoreApplication? = withContext(Dispatchers.IO) {
         val rows = get(
             "rest/v1/store_access_requests?applicant_user_id=eq.${session.userId}&select=id,applicant_user_id,status,store_name,contact_name,phone,review_note,created_at&order=created_at.desc&limit=1",
-            session.accessToken
+            session.accessToken, session.userId
         )
         if (rows.length() == 0) null else rows.getJSONObject(0).let {
             LiveNetStoreApplication(
