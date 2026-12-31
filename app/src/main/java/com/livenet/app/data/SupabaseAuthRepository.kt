@@ -429,7 +429,7 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_idempotency_key","opening:"+accountId))
 
     suspend fun fetchPendingNetworkUsers(session: LiveNetSession, networkId: String): List<LiveNetNetworkUser> = withContext(Dispatchers.IO) {
-        val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
+        val rows = get("rest/v1/store_access_requests?network_id=eq.$networkId&status=eq.pending&select=applicant_user_id,store_name,profiles!store_access_requests_applicant_user_id_fkey(display_name,phone,created_at)&order=created_at.asc", session.accessToken)
         buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
