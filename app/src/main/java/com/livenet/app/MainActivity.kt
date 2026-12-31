@@ -1259,6 +1259,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         return
     }
     if (page == "reports") { ReportsPage(modifier, { back("more") }, session, networkId, currencyCode, timezone); return }
+    if (page == "settings") { NetworkSettingsPage(modifier, session, networkId, currencyCode, timezone, { back("more") }, { back("users") }, { back("finance") }, onSignOut); return }
     if (page == "users") {
         UserManagementPage(modifier, back, session, networkId)
         return
