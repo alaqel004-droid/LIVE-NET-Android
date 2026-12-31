@@ -76,7 +76,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     var checkingSession by remember { mutableStateOf(true) }
     var accessError by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(session?.accessToken, access?.networkId) {
+    DisposableEffect(session?.accessToken, access?.networkId, access?.isActive) {
         val activeSession = session
         val activeNetworkId = access?.networkId
         val realtime = if (activeSession != null && access?.isActive == true && !activeNetworkId.isNullOrBlank()) {
@@ -113,20 +113,46 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     LaunchedEffect(access?.networkId) {
         access?.networkId?.let { schedulePeriodicSync(context.applicationContext, it) }
     }
-    LaunchedEffect(session?.userId, access?.networkId) {
+    LaunchedEffect(session?.userId, access?.networkId, access?.isActive) {
         val activeSession = session
         val activeNetworkId = access?.networkId
-        if (activeSession != null && !activeNetworkId.isNullOrBlank()) {
+        if (activeSession != null && access?.isActive == true && !activeNetworkId.isNullOrBlank()) {
             val prefs = context.applicationContext.getSharedPreferences("livenet_device_registration", android.content.Context.MODE_PRIVATE)
             val savedNetwork = prefs.getString("network_id", null)
-            val savedDevice = prefs.getString("device_id", null)
-            if (savedNetwork != activeNetworkId || savedDevice.isNullOrBlank()) {
+            var deviceId = prefs.getString("device_id", null).takeIf { savedNetwork == activeNetworkId }
+            if (deviceId.isNullOrBlank()) {
                 val fingerprint = prefs.getString("fingerprint", null) ?: java.util.UUID.randomUUID().toString().also {
                     prefs.edit().putString("fingerprint", it).apply()
                 }
                 val deviceLabel = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim().ifBlank { "جهاز Android" }
                 runCatching { auth.registerDevice(activeSession, activeNetworkId, deviceLabel, "android", fingerprint) }
-                    .onSuccess { id -> prefs.edit().putString("network_id", activeNetworkId).putString("device_id", id).apply() }
+                    .onSuccess { id ->
+                        deviceId = id
+                        prefs.edit().putString("network_id", activeNetworkId).putString("device_id", id).apply()
+                    }
+                    .onFailure { accessError = it.message ?: "تعذر تسجيل هذا الجهاز في الشبكة" }
+            }
+            val registeredId = deviceId
+            if (!registeredId.isNullOrBlank()) {
+                suspend fun enforceDeviceStatus(): Boolean {
+                    val active = runCatching { auth.isRegisteredDeviceActive(activeSession, activeNetworkId, registeredId) }
+                        .getOrElse { return true }
+                    if (!active) {
+                        prefs.edit().remove("network_id").remove("device_id").apply()
+                        accessError = "تم إيقاف تسجيل هذا الجهاز من إدارة الشبكة. سجّل الدخول من جهاز معتمد."
+                        session = null
+                        access = null
+                        auth.signOut()
+                        return false
+                    }
+                    return true
+                }
+                if (enforceDeviceStatus()) {
+                    while (kotlinx.coroutines.isActive) {
+                        kotlinx.coroutines.delay(30_000)
+                        if (!enforceDeviceStatus()) break
+                    }
+                }
             }
         }
     }
