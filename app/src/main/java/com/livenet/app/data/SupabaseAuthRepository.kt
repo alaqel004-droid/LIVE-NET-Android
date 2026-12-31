@@ -853,7 +853,7 @@ class SupabaseAuthRepository(context: Context) {
                 .put("password", password)
                 .put("data", JSONObject().put("display_name", fullName.trim()))
         )
-        if (!result.has("access_token") || !result.has("refresh_token")) return@withContext null
+        if (!result.has("access_token") || !result.has("refresh_token")) return@withLock null
         parseSession(result).also { sessions.save(it) }
         }
     }
