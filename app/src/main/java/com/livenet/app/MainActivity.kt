@@ -346,16 +346,21 @@ private fun PendingAccountScreen(
     } else if (networks.isEmpty()) {
         FirstNetworkSetupScreen(onCreateFirstNetwork, onSignOut)
     } else if (application?.status == "PENDING") {
-        AccessStatusScreen(
-            "طلب الانضمام قيد المراجعة",
-            if (application?.storeName == "طلب صلاحية إدارية")
-                "تم استلام طلبك للحصول على صلاحية مدير الشبكة. ستُفعّل الصلاحية بعد موافقة مالك الشبكة."
-            else
-                "تم استلام طلب ${application?.storeName ?: "البقالة"}، وستظهر صلاحيات الحساب بعد اعتماد الإدارة.",
-            onSignOut
+        PendingNetworkAccessScreen(
+            session = session,
+            auth = auth,
+            networkId = application?.networkId?.ifBlank { networks.firstOrNull()?.id.orEmpty() }.orEmpty(),
+            isAdminRequest = application?.storeName == "طلب صلاحية إدارية",
+            onSignOut = onSignOut
         )
     } else if (application?.status == "APPROVED") {
-        AccessStatusScreen("تم اعتماد الطلب", "سجّل الخروج ثم ادخل مجدداً لتفعيل بوابة البقالة.", onSignOut)
+        AccessStatusScreen(
+            "تم اعتماد الطلب",
+            if (application?.storeName == "طلب صلاحية إدارية")
+                "تمت الموافقة على صلاحية مدير الشبكة. سجّل الخروج ثم ادخل مجدداً لتفعيلها."
+            else "سجّل الخروج ثم ادخل مجدداً لتفعيل بوابة البقالة.",
+            onSignOut
+        )
     } else {
         var selectedNetwork by remember { mutableStateOf(networks.first()) }
         var expanded by remember { mutableStateOf(false) }
@@ -401,7 +406,7 @@ private fun PendingAccountScreen(
                             .onSuccess {
                                 application = com.livenet.app.data.LiveNetStoreApplication(
                                     it.optString("value"), session.userId, "PENDING",
-                                    "طلب صلاحية إدارية", "", "", "", ""
+                                    "طلب صلاحية إدارية", "", "", "", "", selectedNetwork.id
                                 )
                             }
                             .onFailure { error = it.message ?: "تعذر إرسال طلب الصلاحية الإدارية" }
@@ -426,7 +431,7 @@ private fun PendingAccountScreen(
                     sending = true
                     scope.launch {
                         runCatching { auth.submitStoreApplication(session, selectedNetwork.id, storeName, contactName, phone) }
-                            .onSuccess { application = com.livenet.app.data.LiveNetStoreApplication("", session.userId, "PENDING", storeName.trim(), contactName.trim(), phone.trim(), "", "") }
+                            .onSuccess { application = com.livenet.app.data.LiveNetStoreApplication("", session.userId, "PENDING", storeName.trim(), contactName.trim(), phone.trim(), "", "", selectedNetwork.id) }
                             .onFailure { error = it.message ?: "تعذر إرسال الطلب" }
                         sending = false
                     }
@@ -437,6 +442,59 @@ private fun PendingAccountScreen(
             ) { Text(if (sending) "جارٍ إرسال الطلب..." else "إرسال طلب الانضمام") }
             TextButton(onClick = onSignOut) { Text("تسجيل الخروج", color = TextSoft) }
         }
+    }
+}
+
+@Composable
+private fun PendingNetworkAccessScreen(
+    session: com.livenet.app.data.LiveNetSession,
+    auth: com.livenet.app.data.SupabaseAuthRepository,
+    networkId: String,
+    isAdminRequest: Boolean,
+    onSignOut: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var sending by remember { mutableStateOf(false) }
+    var converted by remember { mutableStateOf(isAdminRequest) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(
+        Modifier.fillMaxSize().background(Deep).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Header()
+        Spacer(Modifier.height(25.dp))
+        Icon(Icons.Default.AdminPanelSettings, null, tint = Gold, modifier = Modifier.size(42.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("طلب الانضمام قيد المراجعة", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (converted) "طلب صلاحية مدير الشبكة قيد المراجعة لدى مالك الشبكة."
+            else "يوجد طلب انضمام سابق لهذا الحساب. إذا كان الحساب لمستخدم إداري وليس لبقالة، يمكنك تحويل الطلب إلى طلب صلاحية مدير الشبكة.",
+            color = TextSoft, fontSize = 12.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = 9.dp)
+        )
+        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp)) }
+        if (!converted) {
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    sending = true
+                    error = null
+                    scope.launch {
+                        runCatching { auth.submitNetworkAdminRequest(session, networkId) }
+                            .onSuccess { converted = true }
+                            .onFailure { error = it.message ?: "تعذر تحويل الطلب" }
+                        sending = false
+                    }
+                },
+                enabled = !sending && networkId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(47.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue)
+            ) { Text(if (sending) "جارٍ تحويل الطلب..." else "تحويله إلى طلب صلاحية مدير") }
+        }
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(onClick = onSignOut) { Text("تسجيل الخروج", color = TextSoft) }
     }
 }
 
