@@ -485,7 +485,6 @@ class SupabaseAuthRepository(context: Context) {
     suspend fun createFinancialAccount(
         session: LiveNetSession,
         networkId: String,
-        accountKey: String,
         accountName: String,
         accountType: String,
         ownerUserId: String? = null
