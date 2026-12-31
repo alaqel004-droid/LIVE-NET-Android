@@ -348,7 +348,10 @@ private fun PendingAccountScreen(
     } else if (application?.status == "PENDING") {
         AccessStatusScreen(
             "طلب الانضمام قيد المراجعة",
-            "تم استلام طلب ${application?.storeName ?: "البقالة"}، وستظهر صلاحيات الحساب بعد اعتماد الإدارة.",
+            if (application?.storeName == "طلب صلاحية إدارية")
+                "تم استلام طلبك للحصول على صلاحية مدير الشبكة. ستُفعّل الصلاحية بعد موافقة مالك الشبكة."
+            else
+                "تم استلام طلب ${application?.storeName ?: "البقالة"}، وستظهر صلاحيات الحساب بعد اعتماد الإدارة.",
             onSignOut
         )
     } else if (application?.status == "APPROVED") {
@@ -371,7 +374,28 @@ private fun PendingAccountScreen(
             Spacer(Modifier.height(20.dp))
             Text("طلب انضمام بقالة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، فلا ترسل طلب بقالة؛ يمكن لإدارة الشبكة اعتماد حسابك من شاشة المستخدمين.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، فلا ترسل طلب بقالة؛ أرسل طلب صلاحية إدارية من الزر التالي.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    sending = true
+                    scope.launch {
+                        runCatching { auth.submitNetworkAdminRequest(session, selectedNetwork.id) }
+                            .onSuccess {
+                                application = com.livenet.app.data.LiveNetStoreApplication(
+                                    it.optString("value"), session.userId, "PENDING",
+                                    "طلب صلاحية إدارية", "", "", "", ""
+                                )
+                            }
+                            .onFailure { error = it.message ?: "تعذر إرسال طلب الصلاحية الإدارية" }
+                        sending = false
+                    }
+                },
+                enabled = !sending,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B4777))
+            ) { Text(if (sending) "جارٍ إرسال الطلب..." else "طلب صلاحية مدير الشبكة") }
+            Spacer(Modifier.height(12.dp))
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1117,6 +1141,19 @@ private fun UserManagementPage(
                             }
                         }, enabled = busyId == null, modifier = Modifier.weight(1f)) { Text("اعتماد كمشاهد", fontSize = 10.sp) }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            busyId = user.userId
+                            scope.launch {
+                                runCatching { api.approveNetworkUser(session, networkId, user.userId, "admin") }
+                                    .onSuccess { notice = "تم اعتماد المستخدم مديراً للشبكة."; refresh() }
+                                    .onFailure { error = it.message ?: "تعذر اعتماد المستخدم مديراً؛ تأكد من أنك مالك الشبكة." }
+                                busyId = null
+                            }
+                        },
+                        enabled = busyId == null,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    ) { Text(if (busyId == user.userId) "جارٍ..." else "اعتماد كمدير للشبكة", fontSize = 10.sp, color = Gold) }
                 }
             }
             item { SectionTitle("أعضاء الشبكة", "الأدوار الحالية وحالة الوصول") }
