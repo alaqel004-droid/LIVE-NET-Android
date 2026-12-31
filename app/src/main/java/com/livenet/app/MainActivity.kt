@@ -1158,6 +1158,61 @@ private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.liv
 
 
 @Composable
+private fun NetworkSettingsPage(modifier: Modifier, session: com.livenet.app.data.LiveNetSession, networkId: String, currencyCode: String, currentTimezone: String, onBack: () -> Unit, onUsers: () -> Unit, onFinance: () -> Unit, onSignOut: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var timezone by remember { mutableStateOf(currentTimezone.ifBlank { "Asia/Riyadh" }) }
+    var saving by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Text("إعدادات الشبكة", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(16.dp)) {
+                Text("LIVE NET • التحكم والإعداد", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("إعدادات الشبكة", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("الإعدادات التي تُحفظ هنا تُحدّث إعدادات الشبكة في الخادم.", color = TextSoft, fontSize = 10.sp)
+            } }
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("الإعدادات الإقليمية", "العملة والمنطقة الزمنية")
+                Text("عملة الشبكة: " + currencyCode, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = timezone, onValueChange = { timezone = it; notice = null }, label = { Text("المنطقة الزمنية") }, supportingText = { Text("مثال: Asia/Riyadh") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    saving = true
+                    error = null
+                    notice = null
+                    scope.launch {
+                        runCatching { api.updateNetworkTimezone(session, networkId, timezone) }
+                            .onSuccess { notice = "تم حفظ المنطقة الزمنية على الخادم. ستستخدمها العمليات والتقارير عند إعادة تحميل بيانات الشبكة." }
+                            .onFailure { error = it.message ?: "تعذر حفظ الإعداد" }
+                        saving = false
+                    }
+                }, enabled = !saving && timezone.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (saving) "جارٍ الحفظ..." else "حفظ إعدادات المنطقة الزمنية") }
+            } }
+            if (notice != null) item { Text(notice ?: "", color = Green, fontSize = 11.sp) }
+            if (error != null) item { Text(error ?: "", color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+            item { SectionTitle("إدارة النظام", "الانتقال إلى الوظائف الإدارية") }
+            item { ModuleRow("المستخدمون والصلاحيات", "اعتماد المستخدمين وإدارة أدوارهم", Icons.Default.AdminPanelSettings, onUsers) }
+            item { ModuleRow("الحسابات والصناديق", "الأرصدة والحركات المالية والصيانة", Icons.Default.AccountBalanceWallet, onFinance) }
+            item { SectionTitle("الجلسة الحالية", "إجراءات هذا الجهاز فقط") }
+            item { ModuleRow("تسجيل الخروج", "إنهاء جلسة الدخول على هذا الهاتف", Icons.Default.Logout) { confirmSignOut = true } }
+            item { Text("تسجيل الخروج لا يحذف بيانات الشبكة ولا يؤثر في جلسات الأجهزة الأخرى.", color = TextSoft, fontSize = 10.sp) }
+        }
+    }
+    if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false }, containerColor = SurfaceDark,
+        title = { Text("تأكيد تسجيل الخروج", color = TextMain) },
+        text = { Text("هل تريد إنهاء جلسة هذا الهاتف؟", color = TextSoft) },
+        confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("تسجيل الخروج", color = Color(0xFFFFA3A3)) } },
+        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("إلغاء", color = Cyan) } })
+}
+
+
+@Composable
 private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, timezone: String, onSignOut: () -> Unit, back: (String) -> Unit) {
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     val title = when (page) {
