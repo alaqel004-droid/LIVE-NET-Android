@@ -20,11 +20,11 @@ class LiveNetSyncWorker(
         var activeChange: LiveNetLocalDatabase.PendingChange? = null
 
         return try {
-            // Drain all supported pending rows, not just the first 50. Unsupported
-            // rows are retained and excluded from subsequent batches in this run.
-            val deferredChangeIds = mutableSetOf<String>()
+            // Drain every pending row in stable pages; deferred rows cannot block later work.
+            var afterCreatedAt: Long? = null
+            var afterId: String? = null
             while (true) {
-                val changes = database.readPendingChanges(networkId, 50, deferredChangeIds)
+                val changes = database.readPendingChanges(networkId, 50, afterCreatedAt, afterId)
                 if (changes.isEmpty()) break
                 for (change in changes) {
                 activeChange = change
@@ -90,13 +90,13 @@ class LiveNetSyncWorker(
                                 change.id,
                                 "نوع القيد يحتاج إلى مسار مزامنة مخصص: ${payload.optString("entry_type")}"
                             )
-                            deferredChangeIds.add(change.id)
                             activeChange = null
                             continue
                         }
                         if (!LiveNetSyncPolicy.isValidFinancialEntryPayload(entryType, accountId, amountMinor, change.entityId)) {
                             database.recordSyncFailure(change.id, "بيانات القيد المالي غير مكتملة أو غير صالحة")
-                            deferredChangeIds.add(change.id)
+                            afterCreatedAt = change.createdAt
+                            afterId = change.id
                             activeChange = null
                             continue
                         }
@@ -116,13 +116,16 @@ class LiveNetSyncWorker(
                             change.id,
                             "بانتظار دعم هذا النوع من المزامنة: ${change.entityType}/${change.operation}"
                         )
-                        deferredChangeIds.add(change.id)
+                        afterCreatedAt = change.createdAt
+                        afterId = change.id
                         activeChange = null
                         continue
                     }
                 }
                 database.acknowledgeSync(change.id)
                 activeChange = null
+                afterCreatedAt = change.createdAt
+                afterId = change.id
                 }
             }
             Result.success()
