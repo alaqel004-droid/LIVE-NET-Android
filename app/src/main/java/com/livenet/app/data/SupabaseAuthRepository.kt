@@ -844,7 +844,7 @@ class SupabaseAuthRepository(context: Context) {
         JSONObject().put("network_id", networkId)
     }
 
-    suspend fun signUp(email: String, password: String, fullName: String): LiveNetSession? = withContext(Dispatchers.IO) {
+    suspend fun signUp(email: String, password: String, fullName: String): LiveNetSession? = withContext(Dispatchers.IO) { sessionRefreshMutex.withLock {
         require(email.isNotBlank() && password.length >= 8) { "أدخل بريداً صحيحاً وكلمة مرور من 8 أحرف على الأقل" }
         val redirect = java.net.URLEncoder.encode("livenet://auth/callback", "UTF-8")
         val result = post(
@@ -855,9 +855,10 @@ class SupabaseAuthRepository(context: Context) {
         )
         if (!result.has("access_token") || !result.has("refresh_token")) return@withContext null
         parseSession(result).also { sessions.save(it) }
+        }
     }
 
-    suspend fun completeEmailConfirmation(uri: android.net.Uri): LiveNetSession = withContext(Dispatchers.IO) {
+    suspend fun completeEmailConfirmation(uri: android.net.Uri): LiveNetSession = withContext(Dispatchers.IO) { sessionRefreshMutex.withLock {
         val params = linkedMapOf<String, String>()
         uri.queryParameterNames.forEach { key ->
             uri.getQueryParameter(key)?.let { params[key] = it }
@@ -882,7 +883,7 @@ class SupabaseAuthRepository(context: Context) {
                 "auth/v1/verify",
                 JSONObject().put("token_hash", tokenHash).put("type", type)
             )
-            return@withContext parseSession(verified).also { sessions.save(it) }
+            return@withLock parseSession(verified).also { sessions.save(it) }
         }
 
         val accessToken = params["access_token"]
@@ -910,6 +911,7 @@ class SupabaseAuthRepository(context: Context) {
                 accessToken, refreshToken, user.getString("id"), user.optString("email")
             ).also { sessions.save(it) }
         }
+        }
     }
 
     suspend fun resendSignupConfirmation(email: String) = withContext(Dispatchers.IO) {
@@ -920,13 +922,14 @@ class SupabaseAuthRepository(context: Context) {
             .put("options", JSONObject().put("emailRedirectTo", "livenet://auth/callback")))
     }
 
-    suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) {
+    suspend fun signIn(email: String, password: String): LiveNetSession = withContext(Dispatchers.IO) { sessionRefreshMutex.withLock {
         require(email.isNotBlank() && password.isNotBlank()) { "أدخل البريد الإلكتروني وكلمة المرور" }
         val body = JSONObject().put("email", email.trim()).put("password", password)
         val result = post("auth/v1/token?grant_type=password", body)
         val session = parseSession(result)
         sessions.save(session)
         session
+        }
     }
 
     suspend fun refreshSession(session: LiveNetSession): LiveNetSession = withContext(Dispatchers.IO) {
