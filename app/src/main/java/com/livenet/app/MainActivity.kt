@@ -1150,6 +1150,7 @@ private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.liv
     var accounts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialAccount>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    fun amount(value: Long): String = java.math.BigDecimal.valueOf(value).movePointLeft(2).stripTrailingZeros().toPlainString() + " " + currencyCode
     var exportNotice by remember { mutableStateOf<String?>(null) }
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
@@ -1197,7 +1198,6 @@ private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.liv
             }
         }
     }
-    fun amount(value: Long): String = java.math.BigDecimal.valueOf(value).movePointLeft(2).stripTrailingZeros().toPlainString() + " " + currencyCode
     fun load() {
         if (from.length != 10 || to.length != 10 || from > to) { error = "أدخل تاريخين صحيحين بصيغة YYYY-MM-DD."; return }
         scope.launch {
