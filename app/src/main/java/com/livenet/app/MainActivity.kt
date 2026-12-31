@@ -1461,14 +1461,6 @@ private fun UserManagementPage(
             loading = false
         }
     }
-    LaunchedEffect(database) {
-        runCatching {
-            stores = database.listActiveStores()
-            pendingCount = database.pendingSyncCount()
-        }.onFailure {
-            localDatabaseError = it.message ?: "تعذر تهيئة قاعدة بيانات البقالات المحلية"
-        }
-    }
     LaunchedEffect(networkId, session.userId) { refresh() }
     LiveNetRealtimeRefresh(networkId) { refresh() }
 
@@ -2820,6 +2812,15 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
     var applicationError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+
+    LaunchedEffect(database) {
+        runCatching {
+            stores = database.listActiveStores()
+            pendingCount = database.pendingSyncCount()
+        }.onFailure {
+            localDatabaseError = it.message ?: "تعذر تهيئة قاعدة بيانات البقالات المحلية"
+        }
+    }
 
     fun refresh() {
         scope.launch {
