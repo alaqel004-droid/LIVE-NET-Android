@@ -27,6 +27,19 @@ class LiveNetSyncWorker(
                 when {
                     change.entityType == "store" && change.operation == "UPSERT" -> {
                         if (payload.has("archived_at") && !payload.isNull("archived_at")) {
+                            // If creation and archival happened while offline, create
+                            // (idempotently) before archiving. Existing cloud stores use
+                            // the archive-only path.
+                            if (payload.optString("name").isNotBlank()) {
+                                api.createNetworkStore(
+                                    session = session,
+                                    networkId = networkId,
+                                    storeId = change.entityId,
+                                    name = payload.optString("name"),
+                                    contactName = payload.optString("contact_name"),
+                                    phone = payload.optString("phone")
+                                )
+                            }
                             api.archiveNetworkStore(session, networkId, change.entityId)
                         } else {
                             api.createNetworkStore(
