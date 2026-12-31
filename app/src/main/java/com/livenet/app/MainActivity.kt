@@ -1067,6 +1067,97 @@ private fun DeviceManagementPage(
 }
 
 @Composable
+private fun ReportsPage(modifier: Modifier, onBack: () -> Unit, session: com.livenet.app.data.LiveNetSession, networkId: String, currencyCode: String, timezone: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { com.livenet.app.data.SupabaseAuthRepository(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    fun fmt(date: java.util.Date): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone(timezone) }.format(date)
+    var from by remember { mutableStateOf(fmt(java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(timezone)).apply { set(java.util.Calendar.DAY_OF_MONTH, 1) }.time)) }
+    var to by remember { mutableStateOf(fmt(java.util.Date())) }
+    var summary by remember { mutableStateOf<com.livenet.app.data.LiveNetFinancialSummary?>(null) }
+    var sales by remember { mutableStateOf<List<com.livenet.app.data.LiveNetCardSale>>(emptyList()) }
+    var accounts by remember { mutableStateOf<List<com.livenet.app.data.LiveNetFinancialAccount>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun amount(value: Long): String = java.math.BigDecimal.valueOf(value).movePointLeft(2).stripTrailingZeros().toPlainString() + " " + currencyCode
+    fun load() {
+        if (from.length != 10 || to.length != 10 || from > to) { error = "أدخل تاريخين صحيحين بصيغة YYYY-MM-DD."; return }
+        scope.launch {
+            busy = true
+            error = null
+            runCatching { Triple(api.fetchFinancialSummary(session, networkId, from, to), api.fetchNetworkCardSales(session, networkId, 200), api.fetchFinancialAccounts(session, networkId)) }
+                .onSuccess { result ->
+                    summary = result.first
+                    sales = result.second.filter { it.soldAt.take(10) >= from && it.soldAt.take(10) <= to }
+                    accounts = result.third
+                }.onFailure { error = it.message ?: "تعذر تحميل التقرير من الخادم." }
+            busy = false
+        }
+    }
+    LaunchedEffect(networkId, session.userId) { load() }
+    Column(modifier.fillMaxSize().background(Deep)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
+            Text("التقارير والتحليلات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { load() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(16.dp)) {
+                Text("LIVE NET • تقارير مباشرة", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("الأداء المالي والمبيعات", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                Text("الأرقام مستمدة من السجلات المحفوظة في قاعدة البيانات.", color = TextSoft, fontSize = 10.sp)
+            } }
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("الفترة الزمنية", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                OutlinedTextField(value = from, onValueChange = { from = it }, label = { Text("من YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = to, onValueChange = { to = it }, label = { Text("إلى YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = { load() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "جارٍ تحميل البيانات..." else "تحديث التقرير") }
+            } }
+            if (error != null) item { Text(error ?: "", color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+            if (summary != null) {
+                val data = summary!!
+                item { SectionTitle("الملخص المالي", from + " إلى " + to) }
+                item { DataSummaryRow("إجمالي الأرصدة", amount(data.totalBalanceMinor), "الأرصدة الحالية للحسابات المشمولة", Icons.Default.AccountBalance) }
+                item { DataSummaryRow("الإيرادات", amount(data.incomeMinor), "خلال الفترة المحددة", Icons.Default.TrendingUp) }
+                item { DataSummaryRow("المصروفات", amount(data.expenseMinor), "خلال الفترة المحددة", Icons.Default.TrendingDown) }
+                item { DataSummaryRow("صافي الربح", amount(data.netProfitMinor), "الإيرادات ناقص المصروفات", Icons.Default.Assessment) }
+                item { DataSummaryRow("رصيد الصيانة والتطوير", amount(data.maintenanceBalanceMinor), "الرصيد الحالي", Icons.Default.BuildCircle) }
+            }
+            item { SectionTitle("تقرير مبيعات الكروت", "ضمن الفترة المختارة") }
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp)) {
+                Text("إجمالي الكمية: " + sales.sumOf { it.quantity }, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("إجمالي قيمة المبيعات: " + amount(sales.sumOf { it.totalMinor }), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("عدد عمليات البيع: " + sales.size, color = TextSoft, fontSize = 10.sp)
+            } }
+            if (sales.isEmpty() && !busy) item { EmptyState("لا توجد مبيعات في الفترة", "ستظهر عمليات البيع المسجلة فعلياً فقط.") }
+            items(sales.size) { index ->
+                val sale = sales[index]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceDark).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(sale.storeName + " • " + sale.productName, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(sale.quantity.toString() + " بطاقة • " + sale.soldAt.take(16), color = TextSoft, fontSize = 9.sp)
+                    }
+                    Text(amount(sale.totalMinor), color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            item { SectionTitle("أرصدة الحسابات", "الرصيد الحالي لكل حساب مالي") }
+            if (accounts.isEmpty() && !busy) item { EmptyState("لا توجد حسابات مالية", "ستظهر الحسابات بعد تسجيلها في الإدارة المالية.") }
+            items(accounts.size) { index ->
+                val account = accounts[index]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceDark).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(account.name, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(account.type, color = TextSoft, fontSize = 9.sp)
+                    }
+                    Text(amount(account.balanceMinor), color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
 private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, timezone: String, onSignOut: () -> Unit, back: (String) -> Unit) {
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     val title = when (page) {
@@ -1100,6 +1191,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
         DeviceManagementPage(modifier, session, networkId) { back("more") }
         return
     }
+    if (page == "reports") { ReportsPage(modifier, { back("more") }, session, networkId, currencyCode, timezone); return }
     if (page == "users") {
         UserManagementPage(modifier, back, session, networkId)
         return
