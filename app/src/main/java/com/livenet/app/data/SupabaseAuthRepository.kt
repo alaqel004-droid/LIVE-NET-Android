@@ -219,11 +219,21 @@ class SupabaseAuthRepository(context: Context) {
         )
     }
 
+    /**
+     * A background worker can rotate the refresh token while the UI still holds
+     * an older immutable session. Prefer the latest encrypted access token so
+     * foreground API calls do not reuse a stale token after worker refresh.
+     */
+    private fun currentAccessToken(fallback: String): String {
+        val stored = sessions.read()
+        return stored?.accessToken?.takeIf { it.isNotBlank() } ?: fallback
+    }
+
     private fun get(path: String, token: String): org.json.JSONArray {
         val request = Request.Builder()
             .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/" + path)
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Authorization", "Bearer " + token)
+            .addHeader("Authorization", "Bearer " + currentAccessToken(token))
             .get().build()
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -269,7 +279,7 @@ class SupabaseAuthRepository(context: Context) {
         val request = Request.Builder()
             .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/live_net_list_joinable_networks")
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Authorization", "Bearer " + session.accessToken)
+            .addHeader("Authorization", "Bearer " + currentAccessToken(session.accessToken))
             .addHeader("Content-Type", "application/json")
             .post(JSONObject().toString().toRequestBody(jsonType))
             .build()
@@ -781,7 +791,7 @@ class SupabaseAuthRepository(context: Context) {
             val request = Request.Builder()
                 .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/rpc/" + name)
                 .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-                .addHeader("Authorization", "Bearer " + session.accessToken)
+                .addHeader("Authorization", "Bearer " + currentAccessToken(session.accessToken))
                 .addHeader("Content-Type", "application/json")
                 .post(args.toString().toRequestBody(jsonType)).build()
             client.newCall(request).execute().use { response ->
