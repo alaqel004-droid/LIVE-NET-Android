@@ -119,6 +119,10 @@ data class LiveNetMaintenanceAllocation(
     val createdAt: String
 )
 data class LiveNetNetworkSettings(val maintenanceFundPercent: String)
+data class LiveNetRegisteredDevice(
+    val id: String, val label: String, val platform: String,
+    val status: String, val lastSeenAt: String, val createdAt: String
+)
 
 data class LiveNetNetworkUser(
     val userId: String, val fullName: String, val phone: String,
@@ -406,6 +410,26 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_profit_base",java.math.BigDecimal.valueOf(summary.netProfitMinor,2))
             .put("p_idempotency_key",java.util.UUID.nameUUIDFromBytes("$networkId:$periodStart:$periodEnd:maintenance".toByteArray()).toString())
             .put("p_period_start",periodStart).put("p_period_end",periodEnd))
+    }
+
+    suspend fun fetchRegisteredDevices(session: LiveNetSession, networkId: String): List<LiveNetRegisteredDevice> = withContext(Dispatchers.IO) {
+        val rows = get(
+            "rest/v1/registered_devices?network_id=eq.$networkId&select=id,device_label,platform,status,last_seen_at,created_at&order=last_seen_at.desc.nullslast&limit=200",
+            session.accessToken
+        )
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(LiveNetRegisteredDevice(
+                    row.getString("id"),
+                    row.optString("device_label").ifBlank { "جهاز بدون اسم" },
+                    row.optString("platform").ifBlank { "غير محدد" },
+                    row.optString("status").ifBlank { "unknown" },
+                    row.optString("last_seen_at"),
+                    row.optString("created_at")
+                ))
+            }
+        }
     }
 
     suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
