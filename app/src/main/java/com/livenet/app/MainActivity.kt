@@ -148,7 +148,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                     return true
                 }
                 if (enforceDeviceStatus()) {
-                    while (kotlinx.coroutines.isActive) {
+                    while (true) {
                         kotlinx.coroutines.delay(30_000)
                         if (!enforceDeviceStatus()) break
                     }
