@@ -1567,7 +1567,6 @@ private fun FinancePage(
     var amountText by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var clientEntryId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
-    var accountKey by remember { mutableStateOf("") }
     var accountName by remember { mutableStateOf("") }
     var maintenancePercent by remember { mutableStateOf("0") }
     var showMaintenance by remember { mutableStateOf(false) }
@@ -1656,7 +1655,7 @@ private fun FinancePage(
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { accountKey = ""; accountName = ""; accountType = "cashbox"; accountOwner = null; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                    Button(onClick = { accountName = ""; accountType = "cashbox"; accountOwner = null; showAccount = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                         Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إنشاء حساب")
                     }
                     OutlinedButton(onClick = { amountText = ""; description = ""; clientEntryId = java.util.UUID.randomUUID().toString(); entryType = if (selectedAccount?.type == "personal") "PERSONAL_CONTRIBUTION" else "INCOME"; showEntry = true; error = null }, modifier = Modifier.weight(1f), enabled = accounts.any { it.isActive }) {
@@ -2017,7 +2016,6 @@ private fun FinancePage(
         title = { Text("إنشاء حساب مالي", color = TextMain, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                OutlinedTextField(value = accountKey, onValueChange = { accountKey = it }, label = { Text("رمز الحساب") }, singleLine = true)
                 OutlinedTextField(value = accountName, onValueChange = { accountName = it }, label = { Text("اسم الحساب") }, singleLine = true)
                 Box {
                     OutlinedButton(onClick = { typeExpanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -2045,10 +2043,10 @@ private fun FinancePage(
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && accountKey.isNotBlank() && accountName.isNotBlank() && (accountType != "personal" || accountOwner != null), onClick = {
+            TextButton(enabled = !busy && accountName.trim().length in 2..120 && (accountType != "personal" || accountOwner != null), onClick = {
                 busy = true
                 scope.launch {
-                    runCatching { api.createFinancialAccount(session, networkId, accountKey, accountName, accountType, accountOwner?.userId) }
+                    runCatching { api.createFinancialAccount(session, networkId, accountName, accountType, accountOwner?.userId) }
                         .onSuccess { showAccount = false; notice = "تم إنشاء الحساب."; refresh() }
                         .onFailure { error = it.message ?: "تعذر إنشاء الحساب" }
                     busy = false
