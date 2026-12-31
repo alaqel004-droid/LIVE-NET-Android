@@ -237,7 +237,7 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                     }
                 ) { padding ->
                     if (page == "home") Dashboard(Modifier.fillMaxSize().padding(padding), session!!, access!!.networkId!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh") { page = it }
-                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh") { page = it }
+                    else ModulePage(page, Modifier.fillMaxSize().padding(padding), access!!.networkId!!, session!!, access!!.currencyCode ?: "SAR", access!!.timezone ?: "Asia/Riyadh", onSignOut = { session = null; access = null; accessError = null; authScope.launch { auth.signOut() } }) { page = it }
                 }
             }
         }
@@ -905,7 +905,8 @@ private fun SyncPanel() {
 }
 
 @Composable
-private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, timezone: String, back: (String) -> Unit) {
+private fun ModulePage(page: String, modifier: Modifier, networkId: String, session: com.livenet.app.data.LiveNetSession, currencyCode: String, timezone: String, onSignOut: () -> Unit, back: (String) -> Unit) {
+    var showSignOutConfirmation by remember { mutableStateOf(false) }
     val title = when (page) {
         "stores" -> "إدارة البقالات"
         "cards" -> "مبيعات الكروت"
@@ -1009,11 +1010,29 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                     item { ModuleRow("المستخدمون والصلاحيات", "اعتماد المستخدمين وتحديد الأدوار", Icons.Default.AdminPanelSettings) { back("users") } }
                     item { ModuleRow("الأمان والأجهزة", "قفل التطبيق وسجل الدخول", Icons.Default.Security) { } }
                     item { ModuleRow("المزامنة والنسخ الاحتياطي", "حالة الاتصال ومزامنة البيانات", Icons.Default.CloudSync) { } }
-                    item { EmptyState("الإعدادات التفصيلية قيد الإعداد", "لن يتم تفعيل خيار قبل ربطه بوظيفته الفعلية.") }
+                    item { SectionTitle("الحساب والأمان", "إدارة جلسة الدخول على هذا الجهاز") }
+                    item { ModuleRow("تسجيل الخروج", "إنهاء جلسة هذا الهاتف والعودة إلى شاشة الدخول", Icons.Default.Logout) { showSignOutConfirmation = true } }
+                    item { Text("تسجيل الخروج من هذا الهاتف لا يحذف بيانات الشبكة ولا يسجل الخروج من الأجهزة الأخرى.", color = TextSoft, fontSize = 10.sp) }
                 }
                 else -> item { EmptyState("القسم قيد الإعداد", "لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.") }
             }
         }
+    }
+    if (showSignOutConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirmation = false },
+            containerColor = SurfaceDark,
+            title = { Text("تأكيد تسجيل الخروج", color = TextMain, fontWeight = FontWeight.Bold) },
+            text = { Text("هل تريد إنهاء جلسة الدخول على هذا الهاتف؟ ستبقى بيانات الشبكة محفوظة، ولن تتأثر جلسات الأجهزة الأخرى.", color = TextSoft, fontSize = 12.sp) },
+            confirmButton = {
+                TextButton(onClick = { showSignOutConfirmation = false; onSignOut() }) {
+                    Text("تسجيل الخروج", color = Color(0xFFFFA3A3), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirmation = false }) { Text("إلغاء", color = Cyan) }
+            }
+        )
     }
 }
 
