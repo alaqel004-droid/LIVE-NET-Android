@@ -2046,7 +2046,7 @@ private fun FinancePage(
             TextButton(enabled = !busy && accountName.trim().length in 2..120 && (accountType != "personal" || accountOwner != null), onClick = {
                 busy = true
                 scope.launch {
-                    runCatching { api.createFinancialAccount(session, networkId, accountName, accountType, accountOwner?.userId) }
+                    runCatching { api.createFinancialAccount(session, networkId, accountName, accountType, accountOwner?.userId ?: "") }
                         .onSuccess { showAccount = false; notice = "تم إنشاء الحساب."; refresh() }
                         .onFailure { error = it.message ?: "تعذر إنشاء الحساب" }
                     busy = false
