@@ -113,6 +113,23 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
     LaunchedEffect(access?.networkId) {
         access?.networkId?.let { schedulePeriodicSync(context.applicationContext, it) }
     }
+    LaunchedEffect(session?.userId, access?.networkId) {
+        val activeSession = session
+        val activeNetworkId = access?.networkId
+        if (activeSession != null && !activeNetworkId.isNullOrBlank()) {
+            val prefs = context.applicationContext.getSharedPreferences("livenet_device_registration", android.content.Context.MODE_PRIVATE)
+            val savedNetwork = prefs.getString("network_id", null)
+            val savedDevice = prefs.getString("device_id", null)
+            if (savedNetwork != activeNetworkId || savedDevice.isNullOrBlank()) {
+                val fingerprint = prefs.getString("fingerprint", null) ?: java.util.UUID.randomUUID().toString().also {
+                    prefs.edit().putString("fingerprint", it).apply()
+                }
+                val deviceLabel = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim().ifBlank { "جهاز Android" }
+                runCatching { auth.registerDevice(activeSession, activeNetworkId, deviceLabel, "android", fingerprint) }
+                    .onSuccess { id -> prefs.edit().putString("network_id", activeNetworkId).putString("device_id", id).apply() }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val restored = auth.restoreSession()
