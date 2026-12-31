@@ -492,7 +492,7 @@ class SupabaseAuthRepository(context: Context) {
         .put("p_network_id", networkId)
         .put("p_name", accountName.trim())
         .put("p_account_type", when(accountType) { "cashbox","bank" -> "operational"; "network_fund" -> "maintenance"; else -> accountType })
-        .put("p_owner_user_id", ownerUserId?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
+        .put("p_owner_user_id", ownerUserId?.takeIf { it.isNotBlank() }?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL))
 
     suspend fun fetchNetworkCardProducts(session: LiveNetSession, networkId: String): List<LiveNetCardProduct> = withContext(Dispatchers.IO) {
         val rows = get("rest/v1/card_products?network_id=eq.$networkId&select=id,name,denomination,is_active&order=created_at.asc", session.accessToken)
