@@ -950,7 +950,7 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                     Text("LIVE NET  •  5G", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("إدارة ومتابعة هذا القسم", color = TextSoft, fontSize = 13.sp)
+                    Text(if (page in listOf("devices", "reports", "settings")) "هذا القسم قيد الاستكمال؛ العناصر غير الجاهزة معطّلة بوضوح." else "إدارة ومتابعة هذا القسم", color = TextSoft, fontSize = 13.sp)
                 }
             }
             when (page) {
@@ -991,24 +991,24 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
                 "devices" -> {
                     item { DataSummaryRow("الأجهزة المسجلة", "—", "بانتظار ربط بيانات الأجهزة", Icons.Default.Router) }
                     item { SectionTitle("مراقبة الشبكة", "حالة الأجهزة والاتصال") }
-                    item { ModuleRow("قائمة الأجهزة", "الأجهزة المرتبطة بالشبكة", Icons.Default.Devices) { } }
-                    item { ModuleRow("حالة الاتصال", "مؤشرات الاتصال وآخر تحديث", Icons.Default.Wifi) { } }
+                    item { ModuleRow("قائمة الأجهزة", "الأجهزة المرتبطة بالشبكة", Icons.Default.Devices, click = {}, enabled = false) }
+                    item { ModuleRow("حالة الاتصال", "مؤشرات الاتصال وآخر تحديث", Icons.Default.Wifi, click = {}, enabled = false) }
                     item { EmptyState("لم يتم ربط بيانات الأجهزة", "ستظهر الحالة الفعلية بعد إعداد مصدر بيانات الشبكة.") }
                 }
                 "reports" -> {
                     item { DataSummaryRow("ملخص الفترة", "—", "لا توجد بيانات كافية للتقرير", Icons.Default.Analytics) }
                     item { SectionTitle("التقارير", "تقارير مبنية على الحركات الفعلية") }
-                    item { ModuleRow("تقرير المبيعات", "مبيعات الكروت حسب الفترة والبقالة", Icons.Default.InsertChart) { } }
-                    item { ModuleRow("التقرير المالي", "الإيرادات والمصروفات وصافي الحركة", Icons.Default.Assessment) { } }
-                    item { ModuleRow("تقرير الأرصدة", "أرصدة البقالات والحسابات", Icons.Default.Summarize) { } }
+                    item { ModuleRow("تقرير المبيعات", "مبيعات الكروت حسب الفترة والبقالة", Icons.Default.InsertChart, click = {}, enabled = false) }
+                    item { ModuleRow("التقرير المالي", "الإيرادات والمصروفات وصافي الحركة", Icons.Default.Assessment, click = {}, enabled = false) }
+                    item { ModuleRow("تقرير الأرصدة", "أرصدة البقالات والحسابات", Icons.Default.Summarize, click = {}, enabled = false) }
                     item { EmptyState("التقارير غير متاحة بعد", "ستُنشأ تلقائياً عند توفر بيانات تشغيلية فعلية.") }
                 }
                 "settings" -> {
                     item { SectionTitle("إعدادات النظام", "خيارات التحكم والتهيئة") }
-                    item { ModuleRow("هوية التطبيق", "الاسم والشعار والمظهر", Icons.Default.Palette) { } }
+                    item { ModuleRow("هوية التطبيق", "الاسم والشعار والمظهر", Icons.Default.Palette, click = {}, enabled = false) }
                     item { ModuleRow("المستخدمون والصلاحيات", "اعتماد المستخدمين وتحديد الأدوار", Icons.Default.AdminPanelSettings) { back("users") } }
-                    item { ModuleRow("الأمان والأجهزة", "قفل التطبيق وسجل الدخول", Icons.Default.Security) { } }
-                    item { ModuleRow("المزامنة والنسخ الاحتياطي", "حالة الاتصال ومزامنة البيانات", Icons.Default.CloudSync) { } }
+                    item { ModuleRow("الأمان والأجهزة", "قفل التطبيق وسجل الدخول", Icons.Default.Security, click = {}, enabled = false) }
+                    item { ModuleRow("المزامنة والنسخ الاحتياطي", "حالة الاتصال ومزامنة البيانات", Icons.Default.CloudSync, click = {}, enabled = false) }
                     item { EmptyState("الإعدادات التفصيلية قيد الإعداد", "لن يتم تفعيل خيار قبل ربطه بوظيفته الفعلية.") }
                 }
                 else -> item { EmptyState("القسم قيد الإعداد", "لن نعرض بيانات تجريبية أو أرقاماً غير حقيقية.") }
@@ -2594,16 +2594,26 @@ private fun EmptyState(title: String, note: String) {
 }
 
 @Composable
-private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(SurfaceDark).clickable(onClick = click).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Cyan)
+private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, click: () -> Unit, enabled: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(if (enabled) SurfaceDark else SurfaceDark.copy(alpha = .72f))
+            .clickable(enabled = enabled, onClick = click).padding(15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
+                .background(if (enabled) Color(0xFF1D4F82) else Color(0xFF263B53)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = if (enabled) Cyan else TextSoft, modifier = Modifier.size(23.dp)) }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = if (enabled) TextMain else TextSoft, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = TextSoft, fontSize = 12.sp)
         }
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = TextSoft, fontSize = 11.sp)
+        if (enabled) Icon(Icons.Default.ChevronLeft, null, tint = TextSoft)
+        else Surface(color = Color(0xFF34465A), shape = RoundedCornerShape(9.dp)) {
+            Text("قيد التطوير", color = Color(0xFFE6C98D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
         }
-        Icon(Icons.Default.ChevronLeft, null, tint = TextSoft)
     }
 }
