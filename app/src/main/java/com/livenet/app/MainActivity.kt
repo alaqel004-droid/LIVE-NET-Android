@@ -27,15 +27,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.TimeUnit
 
-private val Deep = Color(0xFF07172D)
-private val Deep2 = Color(0xFF0D2545)
-private val Blue = Color(0xFF2675E8)
-private val Cyan = Color(0xFF42D5F2)
-private val Gold = Color(0xFFE9BC62)
-private val SurfaceDark = Color(0xFF102B4D)
+private val Deep = Color(0xFF071426)
+private val Deep2 = Color(0xFF102D50)
+private val Blue = Color(0xFF3478F6)
+private val Cyan = Color(0xFF55DDF3)
+private val Gold = Color(0xFFF3C66B)
+private val SurfaceDark = Color(0xFF142F52)
 private val TextMain = Color(0xFFF4F8FF)
-private val TextSoft = Color(0xFFA8BED8)
-private val Green = Color(0xFF48D5A5)
+private val TextSoft = Color(0xFFC0D0E2)
+private val Green = Color(0xFF50D6AC)
 
 private data class NavItem(val id: String, val label: String, val icon: ImageVector)
 private val navItems = listOf(
@@ -219,16 +219,16 @@ private fun LiveNetApp(authRedirect: MutableStateFlow<android.net.Uri?>) {
                 else -> Scaffold(
                     containerColor = Deep,
                     bottomBar = {
-                        NavigationBar(containerColor = Color(0xFF0B203B), contentColor = TextSoft) {
+                        NavigationBar(containerColor = Color(0xFF0A1D36), contentColor = TextSoft, tonalElevation = 10.dp) {
                             navItems.forEach { item ->
                                 NavigationBarItem(
                                     selected = page == item.id || (page in listOf("cards", "orders") && item.id == "stores") || (page in listOf("devices", "reports", "settings", "users") && item.id == "more"),
                                     onClick = { page = item.id },
                                     icon = { Icon(item.icon, null, Modifier.size(21.dp)) },
-                                    label = { Text(item.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
+                                    label = { Text(item.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Cyan, selectedTextColor = Cyan,
-                                        indicatorColor = Color(0xFF183B63),
+                                        indicatorColor = Color(0xFF214D7D),
                                         unselectedIconColor = TextSoft, unselectedTextColor = TextSoft
                                     )
                                 )
@@ -271,13 +271,13 @@ private fun ViewerPortalPage(
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("LIVE NET • حساب المشاهدة", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text("ملخص طلبات البقالات", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text("LIVE NET • حساب المشاهدة", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("ملخص طلبات البقالات", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
             }
             IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
             IconButton(onClick = onSignOut) { Icon(Icons.Default.Logout, "تسجيل الخروج", tint = TextSoft) }
         }
-        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp, modifier = Modifier.padding(12.dp)) }
+        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp, modifier = Modifier.padding(12.dp)) }
         when {
             loading && orders.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) }
             orders.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("لا توجد طلبات", "ستظهر ملخصات الطلبات عند تسجيلها.") }
@@ -286,10 +286,10 @@ private fun ViewerPortalPage(
                     val order = orders[index]
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(order.storeName, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text(order.description + " • " + order.quantity, color = TextSoft, fontSize = 9.sp)
+                            Text(order.storeName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(order.description + " • " + order.quantity, color = TextSoft, fontSize = 11.sp)
                         }
-                        Text(when (order.status) { "APPROVED" -> "معتمد"; "REJECTED" -> "مرفوض"; else -> "قيد المراجعة" }, color = when (order.status) { "APPROVED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 9.sp)
+                        Text(when (order.status) { "APPROVED" -> "معتمد"; "REJECTED" -> "مرفوض"; else -> "قيد المراجعة" }, color = when (order.status) { "APPROVED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 11.sp)
                     }
                 }
             }
@@ -307,8 +307,8 @@ private fun OperatorPortalPage(
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("LIVE NET • بوابة التشغيل", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text("إدارة الطلبات اليومية", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text("LIVE NET • بوابة التشغيل", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("إدارة الطلبات اليومية", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
             }
             IconButton(onClick = onSignOut) { Icon(Icons.Default.Logout, "تسجيل الخروج", tint = TextSoft) }
         }
@@ -369,9 +369,9 @@ private fun PendingAccountScreen(
         ) {
             Header()
             Spacer(Modifier.height(20.dp))
-            Text("طلب انضمام بقالة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، فلا ترسل طلب بقالة؛ يمكن لإدارة الشبكة اعتماد حسابك من شاشة المستخدمين.", color = Cyan, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Text("طلب انضمام بقالة", color = TextMain, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+            Text("اختر الشبكة وأدخل بيانات البقالة لإرسال طلب اعتماد إلى الإدارة.", color = TextSoft, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("إذا كان الحساب لمستخدم إداري أو تشغيلي، فلا ترسل طلب بقالة؛ يمكن لإدارة الشبكة اعتماد حسابك من شاشة المستخدمين.", color = Cyan, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -392,7 +392,7 @@ private fun PendingAccountScreen(
             OutlinedTextField(value = contactName, onValueChange = { contactName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم المسؤول (اختياري)") }, singleLine = true)
             Spacer(Modifier.height(9.dp))
             OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("رقم التواصل (اختياري)") }, singleLine = true)
-            error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)) }
+            error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(15.dp))
             Button(
                 onClick = {
@@ -424,9 +424,9 @@ private fun AccessStatusScreen(title: String, message: String, onSignOut: () -> 
         Spacer(Modifier.height(28.dp))
         Icon(Icons.Default.AdminPanelSettings, null, tint = Gold, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(15.dp))
-        Text(title, color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(9.dp))
-        Text(message, color = TextSoft, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(message, color = TextSoft, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(23.dp))
         OutlinedButton(onClick = onSignOut) { Text("تسجيل الخروج") }
     }
@@ -451,15 +451,15 @@ private fun FirstNetworkSetupScreen(
     ) {
         Header()
         Spacer(Modifier.height(22.dp))
-        Text("إعداد الشبكة لأول مرة", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-        Text("سيتم تعيين هذا الحساب مديراً أولاً للشبكة إذا لم تكن هناك شبكة مهيأة مسبقاً.", color = TextSoft, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("إعداد الشبكة لأول مرة", color = TextMain, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+        Text("سيتم تعيين هذا الحساب مديراً أولاً للشبكة إذا لم تكن هناك شبكة مهيأة مسبقاً.", color = TextSoft, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(18.dp))
         OutlinedTextField(networkName, { networkName = it; error = null }, Modifier.fillMaxWidth(), label = { Text("اسم الشبكة") }, singleLine = true)
         Spacer(Modifier.height(9.dp))
         OutlinedTextField(currency, { currency = it.uppercase().take(3); error = null }, Modifier.fillMaxWidth(), label = { Text("رمز العملة (3 أحرف) مثل SAR") }, singleLine = true)
         Spacer(Modifier.height(9.dp))
         OutlinedTextField(timezone, { timezone = it; error = null }, Modifier.fillMaxWidth(), label = { Text("المنطقة الزمنية") }, singleLine = true)
-        error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+        error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = Color(0xFFFFA3A3), fontSize = 13.sp) }
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = {
@@ -506,9 +506,9 @@ private fun AuthScreen(
     ) {
         Header()
         Spacer(Modifier.height(30.dp))
-        Text(if (registering) "إنشاء حساب جديد" else "تسجيل الدخول", color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+        Text(if (registering) "إنشاء حساب جديد" else "تسجيل الدخول", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(7.dp))
-        Text(if (registering) "أنشئ حسابك للبدء في إعداد الشبكة أو طلب الانضمام" else "استخدم حساب LIVE NET المعتمد", color = TextSoft, fontSize = 12.sp)
+        Text(if (registering) "أنشئ حسابك للبدء في إعداد الشبكة أو طلب الانضمام" else "استخدم حساب LIVE NET المعتمد", color = TextSoft, fontSize = 14.sp)
         Spacer(Modifier.height(23.dp))
         if (registering) {
             OutlinedTextField(
@@ -535,11 +535,11 @@ private fun AuthScreen(
         )
         error?.let {
             Spacer(Modifier.height(9.dp))
-            Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp)
+            Text(it, color = Color(0xFFFFA3A3), fontSize = 13.sp)
         }
         success?.let {
             Spacer(Modifier.height(9.dp))
-            Text(it, color = Green, fontSize = 11.sp)
+            Text(it, color = Green, fontSize = 13.sp)
         }
         Spacer(Modifier.height(19.dp))
         Button(
@@ -581,9 +581,9 @@ private fun AuthScreen(
                         busy = false
                     }
                 }
-            ) { Text("لم تصلك رسالة التأكيد؟ إعادة الإرسال", color = Cyan, fontSize = 12.sp) }
+            ) { Text("لم تصلك رسالة التأكيد؟ إعادة الإرسال", color = Cyan, fontSize = 14.sp) }
         }
-        Text("تُحفظ جلسة الدخول مشفّرة على الجهاز.", color = TextSoft, fontSize = 10.sp)
+        Text("تُحفظ جلسة الدخول مشفّرة على الجهاز.", color = TextSoft, fontSize = 12.sp)
     }
 }
 
@@ -670,7 +670,7 @@ private fun Dashboard(
     val expense = summary?.expenseMinor ?: 0L
     val maxMovement = maxOf(income, expense, 1L)
     LazyColumn(
-        modifier = modifier.background(Brush.verticalGradient(listOf(Deep, Color(0xFF0A1E38), Deep))),
+        modifier = modifier.background(Brush.verticalGradient(listOf(Color(0xFF0A1D35), Deep, Color(0xFF0C2340)))),
         contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
@@ -678,9 +678,9 @@ private fun Dashboard(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("مرحباً بك", color = TextSoft, fontSize = 12.sp)
-                    Text("لوحة التحكم", color = TextMain, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("إدارة شبكتك.. بوضوح وتحكم", color = TextSoft, fontSize = 11.sp)
+                    Text("مرحباً بك", color = TextSoft, fontSize = 14.sp)
+                    Text("لوحة التحكم", color = TextMain, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("إدارة شبكتك.. بوضوح وتحكم", color = TextSoft, fontSize = 13.sp)
                 }
                 Surface(shape = CircleShape, color = SurfaceDark) {
                     IconButton(onClick = { go("orders") }) { Icon(Icons.Default.NotificationsNone, "طلبات بانتظار المراجعة", tint = Cyan) }
@@ -688,7 +688,7 @@ private fun Dashboard(
             }
         }
         item { FinanceHero(go, summary?.let { money(it.totalBalanceMinor) } ?: if (summaryLoading) "جارٍ التحميل…" else "—", summary?.let { money(it.incomeMinor) } ?: "—", summary?.let { money(it.expenseMinor) } ?: "—", summary?.let { money(it.netProfitMinor) } ?: "—", summary?.let { money(it.maintenanceBalanceMinor) } ?: "—") }
-        summaryError?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
+        summaryError?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) } }
         item { SectionTitle("مؤشرات الأداء", "ملخص الفترة الحالية حتى اليوم") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -720,21 +720,21 @@ private fun Header() {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF173E6C), Deep2, Color(0xFF102D51))))
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 18.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         androidx.compose.foundation.Image(
             painter = painterResource(R.drawable.ic_livenet_logo),
             contentDescription = "شعار LIVE NET Wi-Fi 5G",
-            modifier = Modifier.size(57.dp).clip(RoundedCornerShape(16.dp))
+            modifier = Modifier.size(66.dp).clip(RoundedCornerShape(19.dp))
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("LIVE NET", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
-            Text("تقنيات ذكية .. لشبكة أقوى", color = TextSoft, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text("LIVE NET", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+            Text("تقنيات ذكية .. لشبكة أقوى", color = TextSoft, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("5G", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Text("5G", color = Cyan, fontSize = 23.sp, fontWeight = FontWeight.Black)
             Box(Modifier.width(28.dp).height(2.dp).clip(CircleShape).background(Gold))
         }
     }
@@ -748,15 +748,15 @@ private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, e
             .clickable { go("finance") }.padding(19.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("المركز المالي", color = Color(0xFFD9ECFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("المركز المالي", color = Color(0xFFD9ECFF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Surface(color = Color(0x2AFFFFFF), shape = RoundedCornerShape(11.dp)) {
                 Icon(Icons.Default.AccountBalanceWallet, null, tint = Gold, modifier = Modifier.padding(9.dp).size(19.dp))
             }
         }
         Spacer(Modifier.height(13.dp))
-        Text("إجمالي الأرصدة", color = Color(0xFFBFD8F2), fontSize = 11.sp)
-        Text(balance, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-        Text("إجمالي أرصدة الحسابات التشغيلية", color = Color(0xFFBFD8F2), fontSize = 10.sp)
+        Text("إجمالي الأرصدة", color = Color(0xFFBFD8F2), fontSize = 13.sp)
+        Text(balance, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+        Text("إجمالي أرصدة الحسابات التشغيلية", color = Color(0xFFBFD8F2), fontSize = 12.sp)
         Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = Color.White.copy(alpha = .2f))
         Spacer(Modifier.height(13.dp))
@@ -776,8 +776,8 @@ private fun FinanceHero(go: (String) -> Unit, balance: String, income: String, e
 @Composable
 private fun HeroValue(label: String, value: String, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = TextSoft, fontSize = 10.sp)
-        Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = TextSoft, fontSize = 12.sp)
+        Text(value, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -785,8 +785,8 @@ private fun HeroValue(label: String, value: String, modifier: Modifier) {
 private fun SectionTitle(title: String, subtitle: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-            Text(subtitle, color = TextSoft, fontSize = 10.sp)
+            Text(title, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            Text(subtitle, color = TextSoft, fontSize = 12.sp)
         }
         Box(Modifier.width(4.dp).height(29.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Cyan, Blue))))
     }
@@ -796,8 +796,8 @@ private fun SectionTitle(title: String, subtitle: String) {
 private fun SmallMetric(title: String, value: String, icon: ImageVector, tint: Color, modifier: Modifier) {
     Row(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = TextSoft, fontSize = 11.sp)
-            Text(value, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(title, color = TextSoft, fontSize = 13.sp)
+            Text(value, color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
         }
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
@@ -808,22 +808,22 @@ private fun SmallMetric(title: String, value: String, icon: ImageVector, tint: C
 @Composable
 private fun ChartPanel(incomeRatio: Float, expenseRatio: Float, incomeLabel: String, expenseLabel: String) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(SurfaceDark).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("الحركة المالية", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text("مقارنة الإيرادات والمصروفات خلال الفترة", color = TextSoft, fontSize = 10.sp)
+        Text("الحركة المالية", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("مقارنة الإيرادات والمصروفات خلال الفترة", color = TextSoft, fontSize = 12.sp)
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("الإيرادات", color = TextSoft, fontSize = 10.sp, modifier = Modifier.width(65.dp))
+                Text("الإيرادات", color = TextSoft, fontSize = 12.sp, modifier = Modifier.width(65.dp))
                 Box(Modifier.weight(1f).height(9.dp).clip(CircleShape).background(Color(0xFF243C56))) {
                     Box(Modifier.fillMaxWidth(incomeRatio.coerceIn(0f, 1f)).fillMaxHeight().background(Cyan))
                 }
-                Text(incomeLabel, color = TextMain, fontSize = 9.sp, modifier = Modifier.width(95.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(incomeLabel, color = TextMain, fontSize = 11.sp, modifier = Modifier.width(95.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("المصروفات", color = TextSoft, fontSize = 10.sp, modifier = Modifier.width(65.dp))
+                Text("المصروفات", color = TextSoft, fontSize = 12.sp, modifier = Modifier.width(65.dp))
                 Box(Modifier.weight(1f).height(9.dp).clip(CircleShape).background(Color(0xFF243C56))) {
                     Box(Modifier.fillMaxWidth(expenseRatio.coerceIn(0f, 1f)).fillMaxHeight().background(Gold))
                 }
-                Text(expenseLabel, color = TextMain, fontSize = 9.sp, modifier = Modifier.width(95.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(expenseLabel, color = TextMain, fontSize = 11.sp, modifier = Modifier.width(95.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(17.dp)) {
@@ -837,27 +837,27 @@ private fun ChartPanel(incomeRatio: Float, expenseRatio: Float, incomeLabel: Str
 private fun Legend(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-        Text(label, color = TextSoft, fontSize = 10.sp)
+        Text(label, color = TextSoft, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun ActionCard(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, click: () -> Unit) {
     Column(
-        modifier.height(112.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceDark)
+        modifier.height(128.dp).clip(RoundedCornerShape(20.dp)).background(SurfaceDark)
             .clickable(onClick = click).padding(13.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = Cyan, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.weight(1f))
             Icon(Icons.Default.ArrowOutward, null, tint = Color(0xFF7592B2), modifier = Modifier.size(15.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = TextSoft, fontSize = 9.sp)
+            Text(title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = TextSoft, fontSize = 11.sp)
         }
     }
 }
@@ -865,10 +865,10 @@ private fun ActionCard(title: String, subtitle: String, icon: ImageVector, modif
 @Composable
 private fun RecentPanel(entries: List<com.livenet.app.data.LiveNetFinancialEntry>) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceDark).padding(16.dp)) {
-        Text("آخر القيود المالية", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("آخر القيود المالية", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(9.dp))
         if (entries.isEmpty()) {
-            Text("لا توجد قيود مالية مسجلة حتى الآن.", color = TextSoft, fontSize = 10.sp)
+            Text("لا توجد قيود مالية مسجلة حتى الآن.", color = TextSoft, fontSize = 12.sp)
         } else entries.take(4).forEach { entry ->
             val label = when (entry.type) {
                 "INCOME" -> "إيراد"
@@ -886,8 +886,8 @@ private fun RecentPanel(entries: List<com.livenet.app.data.LiveNetFinancialEntry
                 }
                 Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(label, color = TextSoft, fontSize = 9.sp)
+                    Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(label, color = TextSoft, fontSize = 11.sp)
                 }
             }
         }
@@ -899,7 +899,7 @@ private fun SyncPanel() {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF103B3A)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.CloudQueue, null, tint = Green, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("تتم مزامنة طلبات البقالات تلقائياً عند توفر الاتصال", color = Color(0xFFB9F0DF), fontSize = 10.sp, modifier = Modifier.weight(1f))
+        Text("تتم مزامنة طلبات البقالات تلقائياً عند توفر الاتصال", color = Color(0xFFB9F0DF), fontSize = 12.sp, modifier = Modifier.weight(1f))
         Box(Modifier.size(7.dp).clip(CircleShape).background(Green))
     }
 }
@@ -942,15 +942,15 @@ private fun ModulePage(page: String, modifier: Modifier, networkId: String, sess
             IconButton(onClick = { back(if (page in listOf("cards", "orders")) "stores" else if (page in listOf("devices", "reports", "settings")) "more" else "home") }) {
                 Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain)
             }
-            Text(title, color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+            Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(19.dp)) {
-                    Text("LIVE NET  •  5G", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("LIVE NET  •  5G", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("إدارة ومتابعة هذا القسم", color = TextSoft, fontSize = 11.sp)
+                    Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("إدارة ومتابعة هذا القسم", color = TextSoft, fontSize = 13.sp)
                 }
             }
             when (page) {
@@ -1052,7 +1052,7 @@ private fun UserManagementPage(
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("settings") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
-            Text("المستخدمون والصلاحيات", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text("المستخدمون والصلاحيات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
             IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
         }
         if (loading && pending.isEmpty() && members.isEmpty()) {
@@ -1062,20 +1062,20 @@ private fun UserManagementPage(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(16.dp)) {
-                    Text("إدارة الوصول", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("اعتماد المستخدمين وتحديد صلاحياتهم", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("لا يُمنح أي حساب صلاحية إدارة الشبكة تلقائياً.", color = TextSoft, fontSize = 10.sp)
+                    Text("إدارة الوصول", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("اعتماد المستخدمين وتحديد صلاحياتهم", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("لا يُمنح أي حساب صلاحية إدارة الشبكة تلقائياً.", color = TextSoft, fontSize = 12.sp)
                 }
             }
-            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
-            notice?.let { item { Text(it, color = Green, fontSize = 10.sp) } }
+            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) } }
+            notice?.let { item { Text(it, color = Green, fontSize = 12.sp) } }
             item { SectionTitle("حسابات بانتظار الاعتماد", "اختر دور المستخدم عند إضافته إلى هذه الشبكة") }
             if (pending.isEmpty()) item { EmptyState("لا توجد حسابات معلّقة", "سيظهر هنا المستخدمون الجدد الذين لم يُمنحوا عضوية بعد.") }
             else items(pending.size) { index ->
                 val user = pending[index]
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp)) {
-                    Text(user.fullName.ifBlank { "مستخدم جديد" }, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 9.sp)
+                    Text(user.fullName.ifBlank { "مستخدم جديد" }, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Button(onClick = {
                             busyId = user.userId
@@ -1086,7 +1086,7 @@ private fun UserManagementPage(
                                 busyId = null
                             }
                         }, enabled = busyId == null, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
-                            Text(if (busyId == user.userId) "جارٍ..." else "اعتماد كمشغّل", fontSize = 10.sp)
+                            Text(if (busyId == user.userId) "جارٍ..." else "اعتماد كمشغّل", fontSize = 12.sp)
                         }
                         OutlinedButton(onClick = {
                             busyId = user.userId
@@ -1096,7 +1096,7 @@ private fun UserManagementPage(
                                     .onFailure { error = it.message ?: "تعذر اعتماد المستخدم" }
                                 busyId = null
                             }
-                        }, enabled = busyId == null, modifier = Modifier.weight(1f)) { Text("اعتماد كمشاهد", fontSize = 10.sp) }
+                        }, enabled = busyId == null, modifier = Modifier.weight(1f)) { Text("اعتماد كمشاهد", fontSize = 12.sp) }
                     }
                 }
             }
@@ -1107,9 +1107,9 @@ private fun UserManagementPage(
                 val roleLabel = when (user.role) { "owner" -> "مالك الشبكة"; "admin" -> "مدير الشبكة"; "operator" -> "مشغّل"; "viewer" -> "مشاهد"; else -> user.role }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(user.fullName.ifBlank { "مستخدم" }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 9.sp)
-                        Text(roleLabel + if (user.isActive) " • نشط" else " • موقوف", color = if (user.isActive) Green else Color(0xFFFFA3A3), fontSize = 9.sp)
+                        Text(user.fullName.ifBlank { "مستخدم" }, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(user.phone.ifBlank { user.userId.take(8) + "…" }, color = TextSoft, fontSize = 11.sp)
+                        Text(roleLabel + if (user.isActive) " • نشط" else " • موقوف", color = if (user.isActive) Green else Color(0xFFFFA3A3), fontSize = 11.sp)
                     }
                     if (user.role !in listOf("admin", "owner") && user.isActive) {
                         Column(horizontalAlignment = Alignment.End) {
@@ -1123,10 +1123,10 @@ private fun UserManagementPage(
                                     busyId = null
                                 }
                             }, enabled = busyId == null) {
-                                Text(if (user.role == "operator") "تحويل إلى مشاهد" else "تحويل إلى مشغّل", color = Cyan, fontSize = 9.sp)
+                                Text(if (user.role == "operator") "تحويل إلى مشاهد" else "تحويل إلى مشغّل", color = Cyan, fontSize = 11.sp)
                             }
                             TextButton(onClick = { deactivateUser = user; deactivateReason = ""; error = null }, enabled = busyId == null) {
-                                Text("إيقاف الحساب", color = Color(0xFFFFA3A3), fontSize = 9.sp)
+                                Text("إيقاف الحساب", color = Color(0xFFFFA3A3), fontSize = 11.sp)
                             }
                         }
                     }
@@ -1141,9 +1141,9 @@ private fun UserManagementPage(
             title = { Text("إيقاف حساب المستخدم", color = TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(user.fullName, color = TextSoft, fontSize = 11.sp)
+                    Text(user.fullName, color = TextSoft, fontSize = 13.sp)
                     OutlinedTextField(value = deactivateReason, onValueChange = { deactivateReason = it }, label = { Text("سبب الإيقاف (مطلوب)") })
-                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -1233,7 +1233,7 @@ private fun CardManagementPage(
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
-            Text("مبيعات ومخزون الكروت", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text("مبيعات ومخزون الكروت", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
             IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
         }
         if (loading && products.isEmpty() && batches.isEmpty()) {
@@ -1243,17 +1243,17 @@ private fun CardManagementPage(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(17.dp)) {
-                    Text("LIVE NET  •  مخزون الكروت", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("توريد ومتابعة مخزون البقالات", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("التسليم من دفعات الشبكة إلى البقالات فقط.", color = TextSoft, fontSize = 10.sp)
+                    Text("LIVE NET  •  مخزون الكروت", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("توريد ومتابعة مخزون البقالات", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("التسليم من دفعات الشبكة إلى البقالات فقط.", color = TextSoft, fontSize = 12.sp)
                 }
             }
-            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) } }
-            notice?.let { item { Text(it, color = Green, fontSize = 10.sp) } }
+            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) } }
+            notice?.let { item { Text(it, color = Green, fontSize = 12.sp) } }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Button(onClick = { productName = ""; denomination = ""; showProduct = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("منتج جديد", fontSize = 10.sp) }
-                    OutlinedButton(onClick = { batchLabel = ""; batchQuantity = ""; batchCost = "0"; showBatch = true; error = null }, modifier = Modifier.weight(1f), enabled = products.isNotEmpty()) { Text("دفعة كروت", fontSize = 10.sp) }
+                    Button(onClick = { productName = ""; denomination = ""; showProduct = true; error = null }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("منتج جديد", fontSize = 12.sp) }
+                    OutlinedButton(onClick = { batchLabel = ""; batchQuantity = ""; batchCost = "0"; showBatch = true; error = null }, modifier = Modifier.weight(1f), enabled = products.isNotEmpty()) { Text("دفعة كروت", fontSize = 12.sp) }
                 }
                 Button(onClick = { deliveryQuantity = ""; deliveryNote = ""; deliveryRequestId = java.util.UUID.randomUUID().toString(); showDelivery = true; error = null }, modifier = Modifier.fillMaxWidth(), enabled = batches.any { it.quantityRemaining > 0 } && stores.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176B62))) {
                     Icon(Icons.Default.LocalShipping, null); Spacer(Modifier.width(7.dp)); Text("تسليم كروت إلى بقالة")
@@ -1265,10 +1265,10 @@ private fun CardManagementPage(
                 val product = products[index]
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(product.name, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(if (product.isActive) "نشط" else "غير نشط", color = TextSoft, fontSize = 9.sp)
+                        Text(product.name, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(if (product.isActive) "نشط" else "غير نشط", color = TextSoft, fontSize = 11.sp)
                     }
-                    Text(showMoney(product.denominationMinor, product.currencyCode), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(showMoney(product.denominationMinor, product.currencyCode), color = Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
             item { SectionTitle("دفعات المخزون", "المتبقي في مخزون الشبكة بعد التسليم") }
@@ -1278,12 +1278,12 @@ private fun CardManagementPage(
                 val product = products.firstOrNull { it.id == batch.productId }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(product?.name ?: "منتج", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("دفعة: ${batch.label} • مستلم: ${batch.quantityReceived}", color = TextSoft, fontSize = 9.sp)
+                        Text(product?.name ?: "منتج", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("دفعة: ${batch.label} • مستلم: ${batch.quantityReceived}", color = TextSoft, fontSize = 11.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(batch.quantityRemaining.toString(), color = Cyan, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("متبقي", color = TextSoft, fontSize = 9.sp)
+                        Text(batch.quantityRemaining.toString(), color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("متبقي", color = TextSoft, fontSize = 11.sp)
                     }
                 }
             }
@@ -1293,12 +1293,12 @@ private fun CardManagementPage(
                 val sale = sales[index]
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(sale.productName.ifBlank { "كرت" }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(sale.storeName + " • الكمية " + sale.quantity, color = TextSoft, fontSize = 9.sp)
+                        Text(sale.productName.ifBlank { "كرت" }, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(sale.storeName + " • الكمية " + sale.quantity, color = TextSoft, fontSize = 11.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(showMoney(sale.totalMinor, sale.currencyCode), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("الإجمالي", color = TextSoft, fontSize = 9.sp)
+                        Text(showMoney(sale.totalMinor, sale.currencyCode), color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("الإجمالي", color = TextSoft, fontSize = 11.sp)
                     }
                 }
             }
@@ -1311,8 +1311,8 @@ private fun CardManagementPage(
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text("اسم الفئة") })
             OutlinedTextField(value = denomination, onValueChange = { denomination = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("القيمة الاسمية") })
-            Text("العملة: تُستخدم عملة الشبكة المحددة عند التأسيس.", color = TextSoft, fontSize = 10.sp)
-            error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+            Text("العملة: تُستخدم عملة الشبكة المحددة عند التأسيس.", color = TextSoft, fontSize = 12.sp)
+            error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
         } },
         confirmButton = { TextButton(enabled = !busy && productName.trim().length >= 2, onClick = {
             val minor = toMinor(denomination, currencyCode)
@@ -1342,7 +1342,7 @@ private fun CardManagementPage(
                 OutlinedTextField(value = batchLabel, onValueChange = { batchLabel = it }, label = { Text("رقم / وصف الدفعة") })
                 OutlinedTextField(value = batchQuantity, onValueChange = { batchQuantity = it.filter(Char::isDigit) }, label = { Text("عدد الكروت") })
                 OutlinedTextField(value = batchCost, onValueChange = { batchCost = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("تكلفة الكرت الواحد") })
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = { TextButton(enabled = !busy && selectedProduct != null && batchLabel.isNotBlank() && (batchQuantity.toIntOrNull() ?: 0) > 0, onClick = {
@@ -1379,7 +1379,7 @@ private fun CardManagementPage(
                 }
                 OutlinedTextField(value = deliveryQuantity, onValueChange = { deliveryQuantity = it.filter(Char::isDigit) }, label = { Text("الكمية") })
                 OutlinedTextField(value = deliveryNote, onValueChange = { deliveryNote = it }, label = { Text("ملاحظة (اختياري)") })
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = { TextButton(enabled = !busy && selectedBatch != null && selectedStore != null && (deliveryQuantity.toIntOrNull() ?: 0) > 0, onClick = {
@@ -1513,7 +1513,7 @@ private fun FinancePage(
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
-            Text("الحسابات والصناديق", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text("الحسابات والصناديق", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
             IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
         }
         if (loading && accounts.isEmpty()) {
@@ -1523,18 +1523,18 @@ private fun FinancePage(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(17.dp)) {
-                    Text("LIVE NET  •  الإدارة المالية", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("الأرصدة والحركات الفعلية", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 5.dp))
-                    Text("لا تُنشأ أرصدة أو نسب توزيع افتراضية.", color = TextSoft, fontSize = 10.sp)
+                    Text("LIVE NET  •  الإدارة المالية", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("الأرصدة والحركات الفعلية", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 5.dp))
+                    Text("لا تُنشأ أرصدة أو نسب توزيع افتراضية.", color = TextSoft, fontSize = 12.sp)
                 }
             }
-            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) } }
-            notice?.let { item { Text(it, color = Green, fontSize = 11.sp) } }
+            error?.let { item { Text(it, color = Color(0xFFFFA3A3), fontSize = 13.sp) } }
+            notice?.let { item { Text(it, color = Green, fontSize = 13.sp) } }
             item {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("مخصص الصيانة والتطوير", color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("النسبة المحددة حالياً: $maintenancePercent%", color = Cyan, fontSize = 13.sp)
+                        Text("مخصص الصيانة والتطوير", color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("النسبة المحددة حالياً: $maintenancePercent%", color = Cyan, fontSize = 15.sp)
                     }
                     TextButton(onClick = { showMaintenance = true }) { Text("تعديل النسبة", color = Cyan) }
                 }
@@ -1575,24 +1575,24 @@ private fun FinancePage(
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceDark).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(account.name, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(account.key + "  •  " + account.type, color = TextSoft, fontSize = 10.sp)
+                            Text(account.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(account.key + "  •  " + account.type, color = TextSoft, fontSize = 12.sp)
                         }
-                        Text(if (account.isActive) "نشط" else "موقوف", color = if (account.isActive) Green else TextSoft, fontSize = 10.sp)
+                        Text(if (account.isActive) "نشط" else "موقوف", color = if (account.isActive) Green else TextSoft, fontSize = 12.sp)
                     }
-                    Text(formatMinor(account.balanceMinor, account.currencyCode), color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 9.dp))
-                    Text("الرصيد الحالي", color = TextSoft, fontSize = 9.sp)
+                    Text(formatMinor(account.balanceMinor, account.currencyCode), color = Cyan, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 9.dp))
+                    Text("الرصيد الحالي", color = TextSoft, fontSize = 11.sp)
                     if (!account.hasOpeningBalance) {
                         TextButton(onClick = { openingAccount = account; openingAmount = ""; openingDescription = "رصيد افتتاحي"; error = null }) {
-                            Text("تسجيل الرصيد الافتتاحي", color = Cyan, fontSize = 10.sp)
+                            Text("تسجيل الرصيد الافتتاحي", color = Cyan, fontSize = 12.sp)
                         }
                     }
                 }
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp)) {
-                    Text("توزيع مخصص الصيانة والتطوير", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("يُحسب من صافي الربح المحقق للفترة، ثم يُحوّل المبلغ إلى حساب المخصص.", color = TextSoft, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("توزيع مخصص الصيانة والتطوير", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("يُحسب من صافي الربح المحقق للفترة، ثم يُحوّل المبلغ إلى حساب المخصص.", color = TextSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     Button(onClick = { showAllocation = true; error = null }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                         Text("إقفال فترة وتحويل المخصص")
                     }
@@ -1604,10 +1604,10 @@ private fun FinancePage(
                 val allocation = allocations[index]
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceDark).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(allocation.periodStart + " إلى " + allocation.periodEnd, color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text("ربح الفترة: ${formatMinor(allocation.profitMinor, accounts.firstOrNull()?.currencyCode ?: "")} • ${allocation.percent}%", color = TextSoft, fontSize = 9.sp)
+                        Text(allocation.periodStart + " إلى " + allocation.periodEnd, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("ربح الفترة: ${formatMinor(allocation.profitMinor, accounts.firstOrNull()?.currencyCode ?: "")} • ${allocation.percent}%", color = TextSoft, fontSize = 11.sp)
                     }
-                    Text(formatMinor(allocation.amountMinor, accounts.firstOrNull()?.currencyCode ?: ""), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(formatMinor(allocation.amountMinor, accounts.firstOrNull()?.currencyCode ?: ""), color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
             item { SectionTitle("سندات القبض", "مراجعة التحصيلات قبل ترحيلها إلى الحساب المالي") }
@@ -1618,25 +1618,25 @@ private fun FinancePage(
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SurfaceDark).padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Text(receipt.storeName.ifBlank { "بقالة" } + " • " + if (receipt.method == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 9.sp)
+                            Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(receipt.storeName.ifBlank { "بقالة" } + " • " + if (receipt.method == "CASH") "نقدي" else "تحويل بنكي", color = TextSoft, fontSize = 11.sp)
                         }
-                        Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (receipt.method == "BANK_TRANSFER" && receipt.transferReference.isNotBlank()) Text("مرجع التحويل: " + receipt.transferReference, color = TextSoft, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (receipt.method == "BANK_TRANSFER" && receipt.transferReference.isNotBlank()) Text("مرجع التحويل: " + receipt.transferReference, color = TextSoft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Button(onClick = {
                             reviewReceipt = receipt
                             reviewConfirm = true
                             reviewNote = ""
                             receiptAccount = accounts.firstOrNull { it.isActive && it.currencyCode == receipt.currencyCode }
-                        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("تأكيد القبض", color = Deep, fontSize = 10.sp) }
+                        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("تأكيد القبض", color = Deep, fontSize = 12.sp) }
                         OutlinedButton(onClick = {
                             reviewReceipt = receipt
                             reviewConfirm = false
                             reviewNote = ""
                             receiptAccount = null
-                        }, modifier = Modifier.weight(1f)) { Text("رفض السند", color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                        }, modifier = Modifier.weight(1f)) { Text("رفض السند", color = Color(0xFFFFA3A3), fontSize = 12.sp) }
                     }
                 }
             }
@@ -1658,15 +1658,15 @@ private fun FinancePage(
                 }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(SurfaceDark).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text((account?.name ?: "حساب") + "  •  " + label, color = TextSoft, fontSize = 9.sp)
+                        Text(entry.description.ifBlank { label }, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text((account?.name ?: "حساب") + "  •  " + label, color = TextSoft, fontSize = 11.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(formatMinor(entry.amountMinor, account?.currencyCode ?: ""), color = if (entry.type in listOf("INCOME","TRANSFER_IN","PERSONAL_CONTRIBUTION","OPENING_BALANCE")) Green else Color(0xFFFFB4A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(formatMinor(entry.amountMinor, account?.currencyCode ?: ""), color = if (entry.type in listOf("INCOME","TRANSFER_IN","PERSONAL_CONTRIBUTION","OPENING_BALANCE")) Green else Color(0xFFFFB4A8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         val reversed = entries.any { it.type == "REVERSAL" && it.relatedEntryId == entry.id }
                         if (!reversed && entry.type in listOf("INCOME","EXPENSE","PERSONAL_CONTRIBUTION","PERSONAL_WITHDRAWAL","TRANSFER_IN","TRANSFER_OUT")) {
                             TextButton(onClick = { reversingEntry = entry; reversalReason = ""; error = null }) {
-                                Text("عكس القيد", color = Color(0xFFFFB4A8), fontSize = 9.sp)
+                                Text("عكس القيد", color = Color(0xFFFFB4A8), fontSize = 11.sp)
                             }
                         }
                     }
@@ -1683,8 +1683,8 @@ private fun FinancePage(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = periodStart, onValueChange = { periodStart = it }, label = { Text("بداية الفترة YYYY-MM-DD") }, singleLine = true)
                 OutlinedTextField(value = periodEnd, onValueChange = { periodEnd = it }, label = { Text("نهاية الفترة YYYY-MM-DD") }, singleLine = true)
-                Text("سيحسب الخادم الإيرادات ناقص المصروفات خلال الفترة، ويحوّل النسبة المعتمدة من الصندوق الرئيسي إلى صندوق الصيانة. لا تُحتسب الحسابات الشخصية.", color = TextSoft, fontSize = 10.sp)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                Text("سيحسب الخادم الإيرادات ناقص المصروفات خلال الفترة، ويحوّل النسبة المعتمدة من الصندوق الرئيسي إلى صندوق الصيانة. لا تُحتسب الحسابات الشخصية.", color = TextSoft, fontSize = 12.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = {
@@ -1708,8 +1708,8 @@ private fun FinancePage(
             title = { Text(if (reviewConfirm) "تأكيد سند القبض" else "رفض سند القبض", color = TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(receipt.storeName + " • " + receipt.receiptNumber, color = TextSoft, fontSize = 10.sp)
-                    Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(receipt.storeName + " • " + receipt.receiptNumber, color = TextSoft, fontSize = 12.sp)
+                    Text(formatMinor(receipt.amountMinor, receipt.currencyCode), color = Cyan, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     if (reviewConfirm) {
                         Box {
                             OutlinedButton(onClick = { receiptAccountExpanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1721,11 +1721,11 @@ private fun FinancePage(
                                 }
                             }
                         }
-                        Text("سيُنشأ قيد إيراد واحد مرتبط بالسند عند التأكيد.", color = TextSoft, fontSize = 10.sp)
+                        Text("سيُنشأ قيد إيراد واحد مرتبط بالسند عند التأكيد.", color = TextSoft, fontSize = 12.sp)
                     } else {
                         OutlinedTextField(value = reviewNote, onValueChange = { reviewNote = it }, label = { Text("سبب الرفض (مطلوب)") })
                     }
-                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -1754,10 +1754,10 @@ private fun FinancePage(
             title = { Text("عكس قيد مالي", color = TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entry.description, color = TextSoft, fontSize = 11.sp)
+                    Text(entry.description, color = TextSoft, fontSize = 13.sp)
                     OutlinedTextField(value = reversalReason, onValueChange = { reversalReason = it }, label = { Text("سبب العكس (مطلوب)") }, modifier = Modifier.fillMaxWidth())
-                    Text("لن يُحذف القيد الأصلي؛ سيُنشأ قيد عكسي موثق.", color = TextSoft, fontSize = 10.sp)
-                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                    Text("لن يُحذف القيد الأصلي؛ سيُنشأ قيد عكسي موثق.", color = TextSoft, fontSize = 12.sp)
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -1814,12 +1814,12 @@ private fun FinancePage(
                     }
                 }
                 if (transferSource != null && transferDestination != null && transferSource?.currencyCode != transferDestination?.currencyCode) {
-                    Text("لا يمكن التحويل بين حسابين بعملتين مختلفتين.", color = Color(0xFFFFA3A3), fontSize = 10.sp)
+                    Text("لا يمكن التحويل بين حسابين بعملتين مختلفتين.", color = Color(0xFFFFA3A3), fontSize = 12.sp)
                 }
                 OutlinedTextField(value = transferAmount, onValueChange = { transferAmount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
                 OutlinedTextField(value = transferDescription, onValueChange = { transferDescription = it }, label = { Text("البيان") }, singleLine = true)
-                Text("يُسجل التحويل بقيدين متقابلين داخل معاملة واحدة.", color = TextSoft, fontSize = 10.sp)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                Text("يُسجل التحويل بقيدين متقابلين داخل معاملة واحدة.", color = TextSoft, fontSize = 12.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = {
@@ -1847,8 +1847,8 @@ private fun FinancePage(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = maintenancePercent, onValueChange = { maintenancePercent = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.replace(',', '.') }, label = { Text("النسبة المئوية") }, singleLine = true)
-                Text("النسبة قابلة للتعديل ولا يُفترض أي مقدار مسبق.", color = TextSoft, fontSize = 10.sp)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                Text("النسبة قابلة للتعديل ولا يُفترض أي مقدار مسبق.", color = TextSoft, fontSize = 12.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = {
@@ -1872,11 +1872,11 @@ private fun FinancePage(
             title = { Text("الرصيد الافتتاحي", color = TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(account.name + " • " + account.currencyCode, color = TextSoft, fontSize = 10.sp)
+                    Text(account.name + " • " + account.currencyCode, color = TextSoft, fontSize = 12.sp)
                     OutlinedTextField(value = openingAmount, onValueChange = { openingAmount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
                     OutlinedTextField(value = openingDescription, onValueChange = { openingDescription = it }, label = { Text("البيان") }, singleLine = true)
-                    Text("يمكن تسجيل رصيد افتتاحي واحد فقط لكل حساب. التصحيح لاحقاً يكون بقيد عكسي موثق.", color = TextSoft, fontSize = 10.sp)
-                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                    Text("يمكن تسجيل رصيد افتتاحي واحد فقط لكل حساب. التصحيح لاحقاً يكون بقيد عكسي موثق.", color = TextSoft, fontSize = 12.sp)
+                    error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -1926,7 +1926,7 @@ private fun FinancePage(
                         }
                     }
                 }
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = {
@@ -1971,9 +1971,9 @@ private fun FinancePage(
                     }
                 }
                 OutlinedTextField(value = amountText, onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("المبلغ") }, singleLine = true)
-                Text("العملة: ${selectedAccount?.currencyCode ?: "—"}", color = TextSoft, fontSize = 10.sp)
+                Text("العملة: ${selectedAccount?.currencyCode ?: "—"}", color = TextSoft, fontSize = 12.sp)
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("البيان / سبب الحركة") }, singleLine = false)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = {
@@ -2039,15 +2039,15 @@ private fun OrderManagementPage(
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
             Column {
-                Text("طلبات البقالات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                Text("طلبات محفوظة في قاعدة البيانات السحابية", color = TextSoft, fontSize = 10.sp)
+                Text("طلبات البقالات", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("طلبات محفوظة في قاعدة البيانات السحابية", color = TextSoft, fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("ALL" to "الكل", "PENDING" to "بانتظار المراجعة", "APPROVED" to "معتمدة", "REJECTED" to "مرفوضة").forEach { (key, label) ->
-                FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(label, fontSize = 9.sp) })
+                FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(label, fontSize = 11.sp) })
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2058,7 +2058,7 @@ private fun OrderManagementPage(
                 }
             }
             if (loading && orders.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(25.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Cyan) } }
-            error?.let { message -> item { Text(message, color = Color(0xFFFFA3A3), fontSize = 11.sp) } }
+            error?.let { message -> item { Text(message, color = Color(0xFFFFA3A3), fontSize = 13.sp) } }
             if (!loading && visible.isEmpty() && error == null) item {
                 EmptyState("لا توجد طلبات في هذا التصنيف", "لم يُعثر على طلبات مطابقة في قاعدة البيانات.")
             }
@@ -2066,19 +2066,19 @@ private fun OrderManagementPage(
                 val order = visible[index]
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(SurfaceDark).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(order.storeName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(order.storeName, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         val (label, tint) = when (order.status) {
                             "APPROVED" -> "معتمد" to Green
                             "REJECTED" -> "مرفوض" to Color(0xFFFF9999)
                             else -> "بانتظار المراجعة" to Gold
                         }
                         Surface(color = tint.copy(alpha = .13f), shape = RoundedCornerShape(9.dp)) {
-                            Text(label, color = tint, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                            Text(label, color = tint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                         }
                     }
-                    Text(order.description, color = TextMain, fontSize = 12.sp)
-                    Text("الكمية: ${order.quantity}  •  رقم الطلب: ${order.id.take(8)}", color = TextSoft, fontSize = 10.sp)
-                    if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 10.sp)
+                    Text(order.description, color = TextMain, fontSize = 14.sp)
+                    Text("الكمية: ${order.quantity}  •  رقم الطلب: ${order.id.take(8)}", color = TextSoft, fontSize = 12.sp)
+                    if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 12.sp)
                     if (order.status == "PENDING") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
@@ -2198,9 +2198,9 @@ private fun StorePortalPage(
     Column(modifier.background(Deep).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("LIVE NET  •  بوابة البقالة", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(storeName, color = TextMain, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
-                Text("إدارة طلباتك ومتابعة حالتها", color = TextSoft, fontSize = 11.sp)
+                Text("LIVE NET  •  بوابة البقالة", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(storeName, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("إدارة طلباتك ومتابعة حالتها", color = TextSoft, fontSize = 13.sp)
             }
             IconButton(onClick = onSignOut) { Icon(Icons.Default.Logout, "تسجيل الخروج", tint = TextSoft) }
         }
@@ -2223,29 +2223,29 @@ private fun StorePortalPage(
                 Icon(Icons.Default.ReceiptLong, null); Spacer(Modifier.width(4.dp)); Text("سند قبض")
             }
         }
-        Text("مخزون الكروت", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-        if (stock.isEmpty()) Text("لا يوجد رصيد كروت مسلّم لهذه البقالة.", color = TextSoft, fontSize = 10.sp)
+        Text("مخزون الكروت", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+        if (stock.isEmpty()) Text("لا يوجد رصيد كروت مسلّم لهذه البقالة.", color = TextSoft, fontSize = 12.sp)
         else stock.forEach { item ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SurfaceDark).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(item.productName, color = TextMain, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                Text("المتاح: ${item.quantityAvailable}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(item.productName, color = TextMain, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("المتاح: ${item.quantityAvailable}", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Text("سندات القبض", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
-        if (receipts.isEmpty()) Text("لا توجد سندات قبض حتى الآن.", color = TextSoft, fontSize = 10.sp)
+        Text("سندات القبض", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
+        if (receipts.isEmpty()) Text("لا توجد سندات قبض حتى الآن.", color = TextSoft, fontSize = 12.sp)
         else receipts.take(3).forEach { receipt ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SurfaceDark).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(if (receipt.method == "CASH") "نقدي" else "تحويل بنكي" + if (receipt.transferReference.isNotBlank()) " • " + receipt.transferReference else "", color = TextSoft, fontSize = 9.sp)
+                    Text("سند ${receipt.receiptNumber}", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (receipt.method == "CASH") "نقدي" else "تحويل بنكي" + if (receipt.transferReference.isNotBlank()) " • " + receipt.transferReference else "", color = TextSoft, fontSize = 11.sp)
                 }
-                Text(when (receipt.status) { "CONFIRMED" -> "مؤكد"; "REJECTED" -> "مرفوض"; else -> "بانتظار التأكيد" }, color = when (receipt.status) { "CONFIRMED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 9.sp)
+                Text(when (receipt.status) { "CONFIRMED" -> "مؤكد"; "REJECTED" -> "مرفوض"; else -> "بانتظار التأكيد" }, color = when (receipt.status) { "CONFIRMED" -> Green; "REJECTED" -> Color(0xFFFF9B9B); else -> Gold }, fontSize = 11.sp)
             }
         }
-        notice?.let { Text(it, color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp)) }
-        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp)) }
+        notice?.let { Text(it, color = Green, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp)) }
+        error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp)) }
         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("سجل الطلبات", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("سجل الطلبات", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "تحديث", tint = Cyan) }
         }
         when {
@@ -2256,16 +2256,16 @@ private fun StorePortalPage(
                     val order = orders[index]
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(SurfaceDark).padding(13.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(order.description, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(order.description, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             val (label, tint) = when (order.status) {
                                 "APPROVED" -> "معتمد" to Green
                                 "REJECTED" -> "مرفوض" to Color(0xFFFF9B9B)
                                 else -> "قيد المراجعة" to Gold
                             }
-                            Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        Text("الكمية: ${order.quantity}", color = TextSoft, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
-                        if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text("الكمية: ${order.quantity}", color = TextSoft, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                        if (order.rejectionReason.isNotBlank()) Text("سبب الرفض: ${order.rejectionReason}", color = Color(0xFFFFB0B0), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -2280,8 +2280,8 @@ private fun StorePortalPage(
                     FilterChip(selected = saleProduct?.productId == item.productId, onClick = { saleProduct = item }, label = { Text("${item.productName} • متاح ${item.quantityAvailable}") })
                 }
                 OutlinedTextField(value = saleQuantity, onValueChange = { saleQuantity = it.filter(Char::isDigit) }, label = { Text("الكمية") }, singleLine = true)
-                Text("سيتم احتساب سعر الوحدة بالقيمة الاسمية للمنتج.", color = TextSoft, fontSize = 10.sp)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                Text("سيتم احتساب سعر الوحدة بالقيمة الاسمية للمنتج.", color = TextSoft, fontSize = 12.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = { TextButton(enabled = !sending && saleProduct != null && (saleQuantity.toIntOrNull() ?: 0) > 0, onClick = {
@@ -2312,8 +2312,8 @@ private fun StorePortalPage(
                 }
                 if (paymentMethod == "BANK_TRANSFER") OutlinedTextField(value = transferReference, onValueChange = { transferReference = it }, label = { Text("مرجع التحويل (مطلوب)") }, singleLine = true)
                 OutlinedTextField(value = receiptNote, onValueChange = { receiptNote = it }, label = { Text("ملاحظة (اختياري)") })
-                Text("يظل السند بانتظار مراجعة الإدارة قبل تسجيله كإيراد.", color = TextSoft, fontSize = 10.sp)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                Text("يظل السند بانتظار مراجعة الإدارة قبل تسجيله كإيراد.", color = TextSoft, fontSize = 12.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
         },
         confirmButton = { TextButton(enabled = !sending && receiptNumber.trim().length >= 2 && (paymentMethod == "CASH" || transferReference.isNotBlank()), onClick = {
@@ -2340,8 +2340,8 @@ private fun StorePortalPage(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = description, onValueChange = { description = it; error = null }, label = { Text("وصف الطلب") }, singleLine = false)
                 OutlinedTextField(value = quantity, onValueChange = { quantity = it.filter(Char::isDigit).take(6); error = null }, label = { Text("الكمية") }, singleLine = true)
-                Text("لا يتم احتساب قيمة مالية في هذه المرحلة.", color = TextSoft, fontSize = 10.sp)
-                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 11.sp) }
+                Text("لا يتم احتساب قيمة مالية في هذه المرحلة.", color = TextSoft, fontSize = 12.sp)
+                error?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 13.sp) }
             }
         },
         confirmButton = {
@@ -2409,31 +2409,31 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
     Column(modifier.background(Deep)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back("home") }) { Icon(Icons.Default.ArrowForward, "رجوع", tint = TextMain) }
-            Text("إدارة البقالات", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+            Text("إدارة البقالات", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1D5BA5), Deep2))).padding(19.dp)) {
-                    Text("LIVE NET  •  إدارة نقاط البيع", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("LIVE NET  •  إدارة نقاط البيع", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    Text("البقالات المسجلة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("قاعدة بيانات محلية موحدة مع سجل انتظار المزامنة", color = TextSoft, fontSize = 11.sp)
+                    Text("البقالات المسجلة", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("قاعدة بيانات محلية موحدة مع سجل انتظار المزامنة", color = TextSoft, fontSize = 13.sp)
                 }
             }
             item {
                 SectionTitle("طلبات الانضمام", "طلبات البقالات الجديدة بانتظار اعتماد الإدارة")
             }
             applicationError?.let { message ->
-                item { Text(message, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                item { Text(message, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
             }
             if (applications.isEmpty()) {
                 item { EmptyState("لا توجد طلبات انضمام معلّقة", "ستظهر هنا طلبات البقالات الجديدة.") }
             } else items(applications.size) { index ->
                 val application = applications[index]
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceDark).padding(13.dp)) {
-                    Text(application.storeName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("المسؤول: ${application.contactName.ifBlank { "غير محدد" }}", color = TextSoft, fontSize = 10.sp)
-                    Text("التواصل: ${application.phone.ifBlank { "غير محدد" }}", color = TextSoft, fontSize = 10.sp)
+                    Text(application.storeName, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("المسؤول: ${application.contactName.ifBlank { "غير محدد" }}", color = TextSoft, fontSize = 12.sp)
+                    Text("التواصل: ${application.phone.ifBlank { "غير محدد" }}", color = TextSoft, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
@@ -2466,9 +2466,9 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("قائمة البقالات", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("العدد النشط: ${stores.size}", color = TextSoft, fontSize = 10.sp)
-                        if (cloudLoading) Text("جارٍ تحديث البيانات السحابية...", color = Cyan, fontSize = 9.sp)
+                        Text("قائمة البقالات", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("العدد النشط: ${stores.size}", color = TextSoft, fontSize = 12.sp)
+                        if (cloudLoading) Text("جارٍ تحديث البيانات السحابية...", color = Cyan, fontSize = 11.sp)
                     }
                     Button(onClick = { name = ""; contactName = ""; phone = ""; error = null; showAdd = true }, colors = ButtonDefaults.buttonColors(containerColor = Blue), shape = RoundedCornerShape(13.dp)) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(17.dp))
@@ -2484,8 +2484,8 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
                     Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A4776)), contentAlignment = Alignment.Center) { Icon(Icons.Default.Storefront, null, tint = Cyan) }
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(store.name, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(if (store.phone.isBlank()) "لا يوجد رقم اتصال" else store.phone, color = TextSoft, fontSize = 10.sp)
+                        Text(store.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(if (store.phone.isBlank()) "لا يوجد رقم اتصال" else store.phone, color = TextSoft, fontSize = 12.sp)
                     }
                     IconButton(onClick = {
                         if (database.archiveStore(networkId, store.id, System.currentTimeMillis())) {
@@ -2498,9 +2498,9 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF103B3A)).padding(12.dp)) {
-                    Text("حفظ محلي آمن", color = Color(0xFFB9F0DF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("عمليات بانتظار المزامنة: $pendingCount", color = Color(0xFFB9F0DF), fontSize = 10.sp)
-                    Text("تُحفظ التغييرات محلياً وتُرسل تلقائياً إلى الخادم عند توفر الاتصال. قد تبقى بعض العمليات معلّقة حتى اكتمال ربط صلاحيات الخادم.", color = TextSoft, fontSize = 10.sp)
+                    Text("حفظ محلي آمن", color = Color(0xFFB9F0DF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("عمليات بانتظار المزامنة: $pendingCount", color = Color(0xFFB9F0DF), fontSize = 12.sp)
+                    Text("تُحفظ التغييرات محلياً وتُرسل تلقائياً إلى الخادم عند توفر الاتصال. قد تبقى بعض العمليات معلّقة حتى اكتمال ربط صلاحيات الخادم.", color = TextSoft, fontSize = 12.sp)
                 }
             }
         }
@@ -2512,14 +2512,14 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
             title = { Text("رفض طلب البقالة", color = TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(application.storeName, color = TextSoft, fontSize = 11.sp)
+                    Text(application.storeName, color = TextSoft, fontSize = 13.sp)
                     OutlinedTextField(
                         value = rejectionReason,
                         onValueChange = { rejectionReason = it },
                         label = { Text("سبب الرفض (مطلوب)") },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    applicationError?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 10.sp) }
+                    applicationError?.let { Text(it, color = Color(0xFFFFA3A3), fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -2549,7 +2549,7 @@ private fun StoreManagementPage(modifier: Modifier, back: (String) -> Unit, netw
             OutlinedTextField(value = name, onValueChange = { name = it; error = null }, label = { Text("اسم البقالة") }, singleLine = true)
             OutlinedTextField(value = contactName, onValueChange = { contactName = it }, label = { Text("اسم المسؤول (اختياري)") }, singleLine = true)
             OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم التواصل (اختياري)") }, singleLine = true)
-            error?.let { Text(it, color = Color(0xFFFF9A9A), fontSize = 11.sp) }
+            error?.let { Text(it, color = Color(0xFFFF9A9A), fontSize = 13.sp) }
         } },
         confirmButton = { TextButton(onClick = {
             if (name.isBlank()) {
@@ -2575,9 +2575,9 @@ private fun DataSummaryRow(title: String, value: String, note: String, icon: Ima
         Box(Modifier.size(43.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF2465A4)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Cyan) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = TextSoft, fontSize = 11.sp)
-            Text(value, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-            Text(note, color = TextSoft, fontSize = 9.sp)
+            Text(title, color = TextSoft, fontSize = 13.sp)
+            Text(value, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+            Text(note, color = TextSoft, fontSize = 11.sp)
         }
     }
 }
@@ -2587,9 +2587,9 @@ private fun EmptyState(title: String, note: String) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SurfaceDark).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Default.Inbox, null, tint = Color(0xFF7895B5), modifier = Modifier.size(29.dp))
         Spacer(Modifier.height(9.dp))
-        Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Spacer(Modifier.height(4.dp))
-        Text(note, color = TextSoft, fontSize = 10.sp)
+        Text(note, color = TextSoft, fontSize = 12.sp)
     }
 }
 
@@ -2601,8 +2601,8 @@ private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, click:
         }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = TextSoft, fontSize = 9.sp)
+            Text(title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = TextSoft, fontSize = 11.sp)
         }
         Icon(Icons.Default.ChevronLeft, null, tint = TextSoft)
     }
