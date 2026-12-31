@@ -7,8 +7,10 @@
 - Android data access has been moved to the fresh schema's tables and RPCs for authentication/profile access, network membership, stores, store access requests, store orders, finance, card batches, store card stock/sales, and store payment submissions.
 - Financial posting uses balanced ledger RPCs, immutable entries, opening balances, transfers and reversal entries.
 - Foreground Android Realtime WebSocket subscriptions refresh active network screens when published database changes arrive. WorkManager remains as an offline outbox fallback for store/order changes.
+- Android devices are registered per network. The app verifies the registered device status at startup and every 30 seconds while active; a revoked device is signed out on the next successful status check.
+- Reports and network settings are connected to live Supabase data; the admin device registry supports revocation.
 - Operational/financial reads are restricted to owner, admin and operator roles; viewer access remains focused on network-level order visibility.
-- Android app version is 1.2.0 (versionCode 3). GitHub Actions debug APK build completed successfully.
+- Android app version is 1.3.0. Release APKs are signed by the persistent GitHub Actions upload key.
 
 ## Not yet verified against the live Supabase project
 
