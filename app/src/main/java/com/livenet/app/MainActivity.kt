@@ -2594,7 +2594,7 @@ private fun EmptyState(title: String, note: String) {
 }
 
 @Composable
-private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, click: () -> Unit, enabled: Boolean = true) {
+private fun ModuleRow(title: String, subtitle: String, icon: ImageVector, enabled: Boolean = true, click: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(if (enabled) SurfaceDark else SurfaceDark.copy(alpha = .72f))
