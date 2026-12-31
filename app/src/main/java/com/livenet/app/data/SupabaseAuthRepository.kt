@@ -450,6 +450,15 @@ class SupabaseAuthRepository(context: Context) {
             .put("p_device_id", deviceId))
     }
 
+    suspend fun isRegisteredDeviceActive(session: LiveNetSession, networkId: String, deviceId: String): Boolean = withContext(Dispatchers.IO) {
+        require(networkId.isNotBlank() && deviceId.isNotBlank())
+        val rows = get(
+            "rest/v1/registered_devices?id=eq.$deviceId&network_id=eq.$networkId&select=status&limit=1",
+            session.accessToken
+        )
+        rows.length() == 1 && rows.getJSONObject(0).optString("status") == "active"
+    }
+
     suspend fun fetchNetworkSettings(session: LiveNetSession, networkId: String): LiveNetNetworkSettings? = withContext(Dispatchers.IO) {
         val rows=get("rest/v1/network_settings?network_id=eq.$networkId&select=maintenance_allocation_percent",session.accessToken)
         if(rows.length()==0) null else LiveNetNetworkSettings(if(rows.getJSONObject(0).isNull("maintenance_allocation_percent")) "" else rows.getJSONObject(0).optString("maintenance_allocation_percent"))
