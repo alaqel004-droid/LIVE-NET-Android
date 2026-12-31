@@ -166,8 +166,18 @@ class LiveNetLocalDatabase(context: Context) :
                 "id=? AND network_id=? AND archived_at IS NULL", arrayOf(storeId, networkId)
             )
             if (changed == 1) {
-                val payload = JSONObject().put("id", storeId).put("archived_at", now).toString()
-                enqueue(db, networkId, "store", storeId, "UPSERT", payload, now)
+                // Preserve a not-yet-synced store creation payload. Replacing it with
+                // an archive-only payload would make the server archive a row that
+                // has never been created remotely.
+                val pendingPayload = db.rawQuery(
+                    "SELECT payload FROM sync_outbox WHERE network_id=? AND entity_type='store' AND entity_id=? AND operation='UPSERT' LIMIT 1",
+                    arrayOf(networkId, storeId)
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) runCatching { JSONObject(cursor.getString(0)) }.getOrNull()
+                    else null
+                } ?: JSONObject().put("id", storeId)
+                pendingPayload.put("archived_at", now)
+                enqueue(db, networkId, "store", storeId, "UPSERT", pendingPayload.toString(), now)
             }
         }
         return changed == 1
