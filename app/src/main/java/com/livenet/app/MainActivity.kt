@@ -1068,7 +1068,7 @@ private fun DeviceManagementPage(
                         Column(Modifier.weight(1f)) {
                             Text(device.label, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(device.platform, color = TextSoft, fontSize = 10.sp)
-                            Text(if (device.lastSeenAt.isBlank()) "لم يسجل وقت اتصال" else "آخر اتصال: ${device.lastSeenAt}", color = TextSoft, fontSize = 9.sp)
+                            Text(if (device.lastSeenAt.isBlank()) "لم يسجل وقت التسجيل" else "وقت التسجيل: ${device.lastSeenAt}", color = TextSoft, fontSize = 9.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(if (device.status.equals("active", true)) "نشط" else "موقوف",
