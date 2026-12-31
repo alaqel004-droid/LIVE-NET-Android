@@ -10,6 +10,7 @@
 - Offline store, order, and supported financial-entry writes are queued with their network ID. The worker reads only the active network's queue. Unsupported financial transfer/reversal shapes remain queued rather than being silently discarded.
 - Financial entry retry requests use a stable idempotency key. The worker drains the network-scoped outbox in stable chronological pages of 50, advancing past deferred/unsupported rows without deleting them or starving later supported operations.
 - Foreground Supabase Realtime subscriptions are limited to the active network and use the server's RLS-protected publication.
+- Foreground REST/RPC requests use the latest saved access token only when its authenticated user ID matches the request's session; a token from a different signed-in account is never substituted.
 
 ## Automated Android validation
 
