@@ -2187,7 +2187,7 @@ private fun StorePortalPage(
             loading = false
         }
     }
-    LaunchedEffect(storeId) {
+    LaunchedEffect(networkId, storeId) {
         database.cacheStore(networkId, storeId, storeName, System.currentTimeMillis())
         refresh()
         schedulePeriodicSync(context.applicationContext, networkId)
